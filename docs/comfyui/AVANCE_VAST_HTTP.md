@@ -185,7 +185,8 @@ directa no se toca). Contrato:
    clave `_meta`: id, name, media_type, positive_node, **positive_input** (default
    `"text"`; p. ej. `"prompt"` si el nodo es un Wildcard Processor), negative_node,
    seed_nodes, save_nodes, supports_source, **requires_source**, **prompt_expander_node**,
-   **prompt_text_node** y **timeout** (override del default por media).
+   **prompt_text_node**, **steps_node**, **lora_steps** y **timeout** (override del
+   default por media).
    - `supports_source: true` + `source_node`/`source_input` = el flujo **admite** foto (el
      provider la sube y parchea ese nodo).
    - `prompt_expander_node` = id del nodo booleano que enciende/apaga el expansor de prompt
@@ -199,6 +200,14 @@ directa no se toca). Contrato:
      del usuario, lo expone en `meta["expanded_prompt"]`; la capa Telegram lo manda en
      un mensaje aparte (chunks de 4096, sin truncar). Un flujo sin la clave no expone
      texto final.
+  - `steps_node` + `lora_steps` = pasos ajustables desde el **stack de LoRAs** del
+     usuario. `steps_node` apunta a un nodo con input entero `value` cableado a los
+     pasos del sampler (p. ej. `PrimitiveInt` → `BasicScheduler.steps`) y `lora_steps`
+     mapea **nombre de archivo de LoRA → pasos** (los turbo 4-step/8-step de MiniMax H3
+     Video). Si el stack del flujo incluye uno de esos LoRAs, `steps_for_loras` devuelve
+     sus pasos y `render(steps=...)` reescribe el nodo; el LoRA se inyecta como
+     cualquier otro del stack (no se hornea). Sin un LoRA del mapa, el flujo usa el
+     entero horneado en `steps_node`. Un flujo sin la clave no expone pasos.
    - El PE de referencia de MiniMax H3 Imagen es
      `p-h3-image_prompt_upsampler_heretic_w4a8.safetensors` (Qwen3.5-9B heretic en
      `text_encoders/`); sus prompts (sistema y tarea) llevan la dirección erótica del

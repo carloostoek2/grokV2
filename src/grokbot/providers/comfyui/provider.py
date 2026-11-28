@@ -56,6 +56,7 @@ from grokbot.providers.comfyui.workflows.resolver import (
     patchable_seed_nodes,
     render,
     set_active_profile,
+    steps_for_loras,
 )
 
 _COMFY_IMAGE_TIMEOUT = 600
@@ -441,25 +442,35 @@ class ComfyUIProvider:
         # PE: solo se apaga si el usuario lo desactivó Y el flujo lo declara.
         # Un params sin la clave (bots/tests viejos) mantiene el default ON.
         prompt_expander = request.params.get("prompt_expander", True) is not False
-        graph = render(
-            flow,
-            request.prompt,
-            lambda: seed,
-            prompt_expander=prompt_expander,
-        )
-        if not prompt_expander and flow.prompt_expander_node:
-            logger.info(
-                "ComfyUI flow %s: prompt expander disabled by user", flow.id
-            )
-        # LoRAs extra del usuario: se apilan sobre la copia del request (la
-        # plantilla no se modifica). Un grafo sin cadena de modelo se rechaza
-        # antes de encolar en vez de correr sin el LoRA en silencio.
         # El stack se selecciona por el id del flujo RESUELTO, no por el pedido:
         # si el perfil de GPU obligó a caer al flujo default, se aplica el stack
         # de ese flujo (o ninguno), nunca el de un flujo distinto.
         stacks = request.params.get("lora_stacks")
         raw_stack = stacks.get(flow.id) if isinstance(stacks, Mapping) else None
         loras = parse_lora_stack(raw_stack)
+        # Flujos de pocos pasos: si el stack incluye un LoRA turbo declarado en
+        # ``_meta.lora_steps``, sus pasos reemplazan al default del flujo.
+        steps = steps_for_loras(flow, (entry.name for entry in loras))
+        graph = render(
+            flow,
+            request.prompt,
+            lambda: seed,
+            prompt_expander=prompt_expander,
+            steps=steps,
+        )
+        if not prompt_expander and flow.prompt_expander_node:
+            logger.info(
+                "ComfyUI flow %s: prompt expander disabled by user", flow.id
+            )
+        if steps is not None:
+            logger.info(
+                "ComfyUI flow %s: %d steps selected by the LoRA stack",
+                flow.id,
+                steps,
+            )
+        # LoRAs extra del usuario: se apilan sobre la copia del request (la
+        # plantilla no se modifica). Un grafo sin cadena de modelo se rechaza
+        # antes de encolar en vez de correr sin el LoRA en silencio.
         if loras:
             try:
                 graph = apply_lora_stack(

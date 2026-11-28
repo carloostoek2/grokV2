@@ -111,6 +111,23 @@ def test_does_not_touch_the_seedvr_branch_of_hq_flows():
     assert "900000" not in graph["sv:54"]["inputs"]["model"]
 
 
+def test_minimax_h3_i2v_applies_the_stack_on_the_base_unet():
+    """El turbo de video llega desde el stack; el grafo no lo hornea."""
+    graph, meta = _graph("minimax_h3_i2v.json")
+
+    apply_lora_stack(
+        graph,
+        (_entry("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", 1.0),),
+        positive_node=meta["positive_node"],
+    )
+
+    # El stack entra sobre el UNET base y alimenta guider + scheduler a la vez.
+    assert graph["900000"]["inputs"]["model"] == ["105:6", 0]
+    assert graph["105:16"]["inputs"]["model"] == ["900000", 0]
+    assert graph["105:9"]["inputs"]["model"] == ["900000", 0]
+    assert graph["105:6"]["class_type"] == "UNETLoader"
+
+
 def test_anchor_detection_prefers_the_positive_sampler():
     graph, meta = _graph("flux1_dev_t2i.json")
 

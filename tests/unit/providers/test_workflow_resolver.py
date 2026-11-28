@@ -17,6 +17,7 @@ from grokbot.providers.comfyui.workflows.resolver import (
     patchable_seed_nodes,
     render,
     reset_workflow_source,
+    steps_for_loras,
 )
 
 
@@ -58,6 +59,74 @@ def test_render_patches_noise_seed_on_random_noise():
     assert graph["10"]["inputs"]["noise_seed"] == 7777
     assert graph["6"]["inputs"]["prompt"] == "un vídeo"
     assert flow.graph["10"]["inputs"]["noise_seed"] == 42
+
+
+def test_get_flow_minimax_h3_i2v_meta_and_steps():
+    """El flujo de video no hornea turbo: el stack de LoRAs fija 4 u 8 pasos."""
+    flow = get_flow("minimax_h3_i2v")
+    assert flow is not None
+    assert flow.name == "MiniMax H3 Video"
+    assert flow.media_type is MediaType.VIDEO
+    assert flow.positive_node == "105:104"
+    assert flow.positive_input == "prompt"
+    assert flow.seed_nodes == ("105:15",)
+    assert flow.save_nodes == ("92",)
+    assert flow.supports_source is True
+    assert flow.requires_source is True
+    assert flow.source_node == "114"
+    assert flow.source_input == "image"
+    assert flow.steps_node == "105:124"
+    assert dict(flow.lora_steps) == {
+        "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors": 4,
+        "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors": 8,
+    }
+    # El LoRA turbo ya no está horneado: el sampler cuelga del UNET base.
+    assert flow.graph["105:16"]["inputs"]["model"] == ["105:6", 0]
+    assert flow.graph["105:9"]["inputs"]["model"] == ["105:6", 0]
+    assert flow.graph["105:9"]["inputs"]["steps"] == ["105:124", 0]
+    assert not any(
+        node.get("class_type") == "LoraLoaderModelOnly"
+        for node in flow.graph.values()
+    )
+
+
+def test_steps_for_loras_matches_the_turbo_lora_in_the_stack():
+    flow = get_flow("minimax_h3_i2v")
+    assert flow is not None
+
+    assert steps_for_loras(flow, ("style.safetensors",)) is None
+    assert (
+        steps_for_loras(
+            flow,
+            (
+                "style.safetensors",
+                "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+            ),
+        )
+        == 4
+    )
+    assert (
+        steps_for_loras(
+            flow, ("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",)
+        )
+        == 8
+    )
+    # Un flujo sin ``lora_steps`` nunca ajusta pasos.
+    plain = get_flow("agil_solo")
+    assert plain is not None
+    assert steps_for_loras(plain, ("style.safetensors",)) is None
+
+
+def test_render_writes_the_requested_steps_into_the_steps_node():
+    flow = get_flow("minimax_h3_i2v")
+    assert flow is not None
+
+    graph = render(flow, "un vídeo", lambda: 7, steps=8)
+
+    assert graph["105:124"]["inputs"]["value"] == 8
+    # Sin ``steps`` se conserva el default del template (20 = modelo base).
+    assert render(flow, "un vídeo", lambda: 7)["105:124"]["inputs"]["value"] == 20
+    assert flow.graph["105:124"]["inputs"]["value"] == 20
 
 
 def test_get_flow_agil_solo_edit_returns_flow():

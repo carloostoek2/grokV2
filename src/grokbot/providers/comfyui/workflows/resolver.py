@@ -14,7 +14,12 @@ más una clave top-level ``_meta`` que lo describe y declara qué nodos parchear
       "save_nodes": ["914"],
       "supports_source": false,
       "source_node": "1",         # LoadImage node id (i2i)
-      "source_input": "image"     # default
+      "source_input": "image",    # default
+      "steps_node": "124",        # PrimitiveInt cuyo ``value`` son los pasos
+      "lora_steps": {             # LoRA del stack que reescribe esos pasos
+        "model_turbo_4step.safetensors": 4,
+        "model_turbo_8step.safetensors": 8
+      }
     }
 
 Fuente de verdad (runtime)
@@ -43,6 +48,7 @@ import re
 import shlex
 import subprocess
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -106,6 +112,15 @@ class Flow:
     # prompt consumed by the graph (e.g. the PE's ``expanded_caption``).
     # ``None`` = the flow does not expose its final text.
     prompt_text_node: str | None = None
+    # Nodo con un entero que fija los pasos del sampler (p. ej. un
+    # ``PrimitiveInt`` cableado a ``BasicScheduler.steps``). ``None`` = el flujo
+    # no expone pasos ajustables.
+    steps_node: str | None = None
+    # Pares (nombre de LoRA, pasos): si el stack del usuario incluye uno de
+    # esos LoRAs, ``render(steps=...)`` escribe sus pasos en ``steps_node``.
+    # Ordena la tupla como el ``_meta``; el primer nombre presente en el stack
+    # gana (ver :func:`steps_for_loras`).
+    lora_steps: tuple[tuple[str, int], ...] = ()
     # Origen del grafo: "remote" (Vast) o "embed" (templates/ del repo).
     origin: str = "embed"
 
@@ -293,6 +308,13 @@ def _flow_from_raw(raw: dict, file_name: str, *, origin: str) -> Flow:
         ),
         prompt_text_node=(
             str(meta["prompt_text_node"]) if meta.get("prompt_text_node") else None
+        ),
+        steps_node=(
+            str(meta["steps_node"]) if meta.get("steps_node") else None
+        ),
+        lora_steps=tuple(
+            (str(name), int(steps))
+            for name, steps in (meta.get("lora_steps") or {}).items()
         ),
         origin=origin,
     )
@@ -516,12 +538,32 @@ def patchable_seed_nodes(flow: Flow) -> tuple[str, ...]:
     )
 
 
+def steps_for_loras(flow: Flow, names: Iterable[str]) -> int | None:
+    """Pasos que fija uno de los LoRAs del stack del usuario, o ``None``.
+
+    Un flujo de pocos pasos declara ``_meta.lora_steps`` con los LoRAs que lo
+    aceleran y el número de pasos de cada uno (p. ej. los turbo 4-step y 8-step
+    de MiniMax H3). El primer nombre del stack que aparezca en ese mapa gana:
+    el usuario elige el LoRA desde su menú de LoRAs y el provider ajusta los
+    pasos del sampler en consecuencia.
+    """
+    if not flow.lora_steps:
+        return None
+    mapping = dict(flow.lora_steps)
+    for name in names:
+        steps = mapping.get(str(name).strip())
+        if steps is not None:
+            return steps
+    return None
+
+
 def render(
     flow: Flow,
     prompt: str,
     seed_factory,
     *,
     prompt_expander: bool = True,
+    steps: int | None = None,
 ) -> dict:
     """Copia el grafo y parchea prompt + seeds para un request (sin ``_meta``).
 
@@ -534,6 +576,10 @@ def render(
     booleano de ``flow.prompt_expander_node`` pasa a ``False`` y el switch del
     grafo usa el prompt crudo en vez del caption expandido. En flujos sin PE
     este argumento no tiene efecto.
+
+    ``steps`` escribe los pasos efectivos en ``flow.steps_node`` (el input
+    ``value`` de un ``PrimitiveInt``) cuando el stack de LoRAs del usuario
+    seleccionó un LoRA de pocos pasos (ver :func:`steps_for_loras`).
     """
     graph = copy.deepcopy(flow.graph)
     pos = graph.get(flow.positive_node)
@@ -557,4 +603,17 @@ def render(
                 flow.file,
                 flow.prompt_expander_node,
             )
+    if steps is not None:
+        if not flow.steps_node:
+            raise ValueError(
+                f"template {flow.file}: recibe pasos pero no declara 'steps_node'"
+            )
+        node = graph.get(flow.steps_node)
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if not isinstance(inputs, dict) or "value" not in inputs:
+            raise ValueError(
+                f"template {flow.file}: falta nodo de pasos"
+                f" {flow.steps_node}/value"
+            )
+        inputs["value"] = int(steps)
     return graph

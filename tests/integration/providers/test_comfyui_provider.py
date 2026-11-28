@@ -553,6 +553,49 @@ async def test_generate_applies_extra_loras_on_top_of_the_flow(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("lora_name", "expected_steps"),
+    [
+        (None, 20),
+        ("minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors", 4),
+        ("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", 8),
+    ],
+)
+async def test_minimax_video_turbo_lora_selects_the_step_count(
+    tmp_path, lora_name, expected_steps
+):
+    """El LoRA turbo elegido en el menú reescribe ``steps_node`` (4 u 8)."""
+    transport = FakeTransport("box")
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=transport,
+        client_factory=lambda url: calls.append(FakeClient(url)) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 42,
+    )
+    params = {"model": "minimax_h3_i2v"}
+    if lora_name is not None:
+        params["lora_stacks"] = {
+            "minimax_h3_i2v": [{"name": lora_name, "strength": 1.0}]
+        }
+
+    await prov.generate(
+        _req(media_type=MediaType.VIDEO, params=params),
+        source_image=PNG_1x1,
+    )
+
+    graph = calls[-1].graph
+    assert graph["105:124"]["inputs"]["value"] == expected_steps
+    assert graph["114"]["inputs"]["image"].startswith("grokbot_src_")
+    if lora_name is None:
+        # Sin turbo: modelo base a 20 pasos, sin nodos de LoRA extra.
+        assert "900000" not in graph
+    else:
+        assert graph["900000"]["inputs"]["lora_name"] == lora_name
+        assert graph["105:16"]["inputs"]["model"] == ["900000", 0]
+        assert graph["105:9"]["inputs"]["model"] == ["900000", 0]
+
+
+@pytest.mark.asyncio
 async def test_generate_ignores_an_invalid_lora_stack(tmp_path):
     transport = FakeTransport("box")
     calls: list[FakeClient] = []

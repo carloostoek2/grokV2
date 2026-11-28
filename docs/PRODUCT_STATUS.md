@@ -410,6 +410,22 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cada
   flujo y pesos instalados:
   `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
+- **MiniMax H3 Video turbo por LoRA (2026-11-28)**: `minimax_h3_i2v` se reemplaza por
+  el grafo nuevo (i2v 9:16 @ 0.4 MP, ~6 s @24fps con audio nativo) que **ya no hornea
+  el turbo**. Por defecto corre con el UNET `minimax_h3_fl2va_pruned_int8_convrot` a
+  **20 pasos** y el VAE de video `minimax_h3_video_vae_int8_convrot`. Los LoRAs
+  **turbo 4-step** (`minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16`) y **8-step**
+  (`minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16`) se eligen desde el **stack de
+  LoRAs del flujo** (`/config` → 🎨 LoRAs) y el provider ajusta los pasos: el `_meta`
+  declara `steps_node` (el `PrimitiveInt` cableado a `BasicScheduler.steps`) y
+  `lora_steps` (nombre de LoRA → pasos); `steps_for_loras` detecta el turbo en el
+  stack y `render(steps=...)` escribe 4 u 8. Sin turbo, el flujo queda en 20 pasos
+  base. Sigue **exigiendo foto** (`requires_source`): la imagen subida entra como
+  `first_frame` de `MiniMaxH3ImageToVideo` y el prompt va a su input `prompt`. El
+  seed aleatorio se escribe en `RandomNoise.noise_seed`. Los dos LoRAs y el VAE int8
+  están en `weights` del perfil `a100` (HF `Comfy-Org/MiniMax-H3`); el VAE fp16
+  anterior sale de ese perfil. Los nodos huérfanos del export
+  (`ImageScaleToTotalPixels` sin input y su `GetImageSize`) se descartan.
 
 ### Flujos degradados D8 — ninguno (wave-2/R4 resuelta 2026-09-05)
 
