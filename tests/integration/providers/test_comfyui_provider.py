@@ -39,10 +39,18 @@ class FakeTransport:
 class FakeClient:
     """Stand-in ComfyApiClient serving a scripted run/history/view."""
 
-    def __init__(self, url: str, *, images=("out.png",), blob: bytes = PNG_1x1):
+    def __init__(
+        self,
+        url: str,
+        *,
+        images=("out.png",),
+        blob: bytes = PNG_1x1,
+        prompt_text: str = "caption expandido por el PE",
+    ):
         self.url = url
         self._images = [{"filename": f, "subfolder": "", "type": "output"} for f in images]
         self._blob = blob
+        self.prompt_text = prompt_text
         self.closed = False
         self.graph: dict | None = None
         self.timeout: float | None = None
@@ -71,6 +79,11 @@ class FakeClient:
             if str(node.get("class_type", "")).startswith("Save")
         ] or ["19"]
         outputs = {nid: {"images": self._images} for nid in save_nodes}
+        # PreviewAny publishes its text as ``ui.text``: MiniMax flows use it
+        # as their ``prompt_text_node``.
+        for nid, node in (self.graph or {}).items():
+            if str(node.get("class_type", "")) == "PreviewAny":
+                outputs[nid] = {"text": [self.prompt_text]}
         return {
             prompt_id: {
                 "status": {"status_str": "success", "completed": True},
@@ -275,6 +288,68 @@ async def test_minimax_image_keeps_prompt_expander_by_default(tmp_path):
     )
 
     assert calls[-1].graph["61"]["inputs"]["value"] is True
+
+
+@pytest.mark.asyncio
+async def test_minimax_exposes_expanded_prompt_from_history(tmp_path):
+    """The PE ``expanded_caption`` comes from the ``PreviewAny`` node (37)."""
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=FakeTransport("box"),
+        client_factory=lambda url: calls.append(
+            FakeClient(url, prompt_text="un retrato expandido")
+        ) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 42,
+    )
+
+    result = await prov.generate(_req(params={"model": "minimax_h3_t2i"}))
+
+    assert result.meta["expanded_prompt"] == "un retrato expandido"
+
+
+@pytest.mark.asyncio
+async def test_minimax_hides_expanded_prompt_when_pe_is_off(tmp_path):
+    """With the PE off the text is the raw prompt: do not duplicate it."""
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=FakeTransport("box"),
+        client_factory=lambda url: calls.append(
+            FakeClient(url, prompt_text="hola")
+        ) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 42,
+    )
+
+    result = await prov.generate(
+        _req(params={"model": "minimax_h3_t2i", "prompt_expander": False})
+    )
+
+    assert "expanded_prompt" not in result.meta
+
+
+@pytest.mark.asyncio
+async def test_expanded_prompt_skipped_when_equal_to_user_prompt(tmp_path):
+    """If the PE changed nothing there is no extra message to send."""
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=FakeTransport("box"),
+        client_factory=lambda url: calls.append(
+            FakeClient(url, prompt_text="hola")
+        ) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 42,
+    )
+
+    result = await prov.generate(_req(params={"model": "minimax_h3_t2i"}))
+
+    assert "expanded_prompt" not in result.meta
+
+
+@pytest.mark.asyncio
+async def test_flow_without_prompt_text_node_does_not_expose_it(tmp_path):
+    prov = _provider(FakeTransport("box"), tmp_path)
+
+    result = await prov.generate(_req(params={"model": "ohwx_krea2"}))
+
+    assert "expanded_prompt" not in result.meta
 
 
 @pytest.mark.asyncio

@@ -102,6 +102,10 @@ class Flow:
     # Nodo con un booleano que enciende/apaga el expansor de prompt (PE).
     # ``None`` = el flujo no tiene PE. Ver ``render(prompt_expander=...)``.
     prompt_expander_node: str | None = None
+    # Node whose text output (``ui.text`` in ``/history``) is the effective
+    # prompt consumed by the graph (e.g. the PE's ``expanded_caption``).
+    # ``None`` = the flow does not expose its final text.
+    prompt_text_node: str | None = None
     # Origen del grafo: "remote" (Vast) o "embed" (templates/ del repo).
     origin: str = "embed"
 
@@ -286,6 +290,9 @@ def _flow_from_raw(raw: dict, file_name: str, *, origin: str) -> Flow:
             str(meta["prompt_expander_node"])
             if meta.get("prompt_expander_node")
             else None
+        ),
+        prompt_text_node=(
+            str(meta["prompt_text_node"]) if meta.get("prompt_text_node") else None
         ),
         origin=origin,
     )

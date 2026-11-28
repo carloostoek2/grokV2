@@ -393,7 +393,12 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   ajustable), así el flujo base corre solo con el modelo. El **expansor de prompt**
   (PE, modelo Qwen 9B) se puede apagar por usuario desde `/config` (botón
   🧠 Expansor de prompt, solo visible en flujos que lo declaran): apagado, el grafo
-  usa el prompt crudo y no ejecuta el 9B; el default sigue encendido.
+  usa el prompt crudo y no ejecuta el 9B; el default sigue encendido. Con el PE
+  encendido, el **prompt expandido** (el `expanded_caption` que generó Qwen) se
+  devuelve **junto a la imagen en un mensaje aparte**, completo —dividido en chunks de
+  4096— y como respuesta a la foto. Se lee del `PreviewAny` (nodo 37) que alimenta la
+  condicional positiva vía `/history` (`prompt_text_node` en `_meta`); no se muestra
+  cuando el PE está apagado ni cuando el texto coincide con el prompt del usuario.
   Los tres pesos nuevos están en `weights` de los perfiles **`a100` y `l4`** (HF
   `Comfy-Org/MiniMax-H3-Image`); en L4 el grafo descarga/offloadea pesos y va lento,
   lo cual se acepta.

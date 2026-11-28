@@ -32,6 +32,9 @@ from grokbot.domain.user_config import (
 TELEGRAM_MAX_CAPTION_LEN = 1024
 TELEGRAM_MAX_TEXT_LEN = 4096
 
+# Header for the separate message carrying the PE-rewritten prompt.
+EXPANDED_PROMPT_HEADER = "<b>Prompt expandido:</b>\n"
+
 # Listas editables de /variables (variables_flow.py:49-53).
 LIST_LABELS = {
     "poses": "Poses",
@@ -107,6 +110,43 @@ def append_prompt_to_caption(caption: str, prompt: str) -> str:
         else:
             hi = mid - 1
     return f"{caption}{label}{escape(prompt[:best])}…"
+
+
+def _telegram_text_len(text: str) -> int:
+    """Length as Telegram counts it: UTF-16 code units (emoji count as 2)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def format_expanded_prompt(prompt: str) -> list[str]:
+    """Split the expanded prompt into valid Telegram messages (4096 units).
+
+    The photo caption is not an option: 1024 and truncated, so the PE prompt
+    goes in separate messages. Each chunk is escaped **on its own**: escaping
+    the whole prompt before splitting could cut through an HTML entity
+    (``&amp;``) and break ``parse_mode``. The header only ships in the first
+    message. Length uses UTF-16 units, matching Telegram's counter.
+    """
+    header = EXPANDED_PROMPT_HEADER
+    chunks: list[str] = []
+    remaining = prompt
+    while remaining:
+        budget = TELEGRAM_MAX_TEXT_LEN - len(header) if not chunks else TELEGRAM_MAX_TEXT_LEN
+        if _telegram_text_len(escape(remaining)) <= budget:
+            chunks.append(escape(remaining))
+            break
+        lo, hi = 0, len(remaining)
+        best = 0
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if _telegram_text_len(escape(remaining[:mid])) <= budget:
+                best = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        best = max(best, 1)
+        chunks.append(escape(remaining[:best]))
+        remaining = remaining[best:]
+    return [f"{header}{chunks[0]}", *chunks[1:]] if chunks else []
 
 
 def format_model_caption(

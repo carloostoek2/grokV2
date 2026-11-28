@@ -628,3 +628,15 @@ def test_supports_prompt_expander_only_for_declared_flows():
     assert resolver_mod.supports_prompt_expander("minimax_h3_t2i") is True
     assert resolver_mod.supports_prompt_expander("agil_solo") is False
     assert resolver_mod.supports_prompt_expander("no_existe") is False
+
+
+def test_prompt_text_node_declared_only_by_minimax_image_flows():
+    """The node publishing the effective prompt (``PreviewAny``) is 37."""
+    configure_workflow_source(source="embed", host="", profile="a100")
+
+    for flow_id in ("minimax_h3_image", "minimax_h3_t2i"):
+        flow = get_flow(flow_id)
+        assert flow is not None and flow.prompt_text_node == "37"
+
+    flow = get_flow("agil_solo")
+    assert flow is not None and flow.prompt_text_node is None

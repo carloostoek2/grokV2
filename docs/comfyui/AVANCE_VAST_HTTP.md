@@ -184,14 +184,21 @@ directa no se toca). Contrato:
    `workflows/templates/<id>.json` con su modelo/LoRA **horneados** en los nodos y una
    clave `_meta`: id, name, media_type, positive_node, **positive_input** (default
    `"text"`; p. ej. `"prompt"` si el nodo es un Wildcard Processor), negative_node,
-   seed_nodes, save_nodes, supports_source, **requires_source**, **prompt_expander_node**
-   y **timeout** (override del default por media).
+   seed_nodes, save_nodes, supports_source, **requires_source**, **prompt_expander_node**,
+   **prompt_text_node** y **timeout** (override del default por media).
    - `supports_source: true` + `source_node`/`source_input` = el flujo **admite** foto (el
      provider la sube y parchea ese nodo).
    - `prompt_expander_node` = id del nodo booleano que enciende/apaga el expansor de prompt
      (PE). El usuario puede apagarlo por flujo desde `/config` (🧠 Expansor de prompt):
      `render(prompt_expander=False)` escribe `false` en ese nodo y el grafo usa el prompt
      crudo. Un flujo sin la clave no muestra el toggle y no ejecuta ningún PE.
+   - `prompt_text_node` = id del nodo cuyo output de texto publica el prompt **efectivo**
+     que consumió el grafo (los flujos MiniMax apuntan al `PreviewAny` que alimenta la
+     condicional positiva). El provider lo lee de `/history` →
+     `outputs[<nodo>]["text"][0]` y, con el PE encendido y el texto distinto del prompt
+     del usuario, lo expone en `meta["expanded_prompt"]`; la capa Telegram lo manda en
+     un mensaje aparte (chunks de 4096, sin truncar). Un flujo sin la clave no expone
+     texto final.
    - El PE de referencia de MiniMax H3 Imagen es
      `p-h3-image_prompt_upsampler_heretic_w4a8.safetensors` (Qwen3.5-9B heretic en
      `text_encoders/`); sus prompts (sistema y tarea) llevan la dirección erótica del

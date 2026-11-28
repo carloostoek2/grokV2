@@ -373,6 +373,7 @@ class ComfyUIProvider:
         locals_: list[str],
         *,
         seed: int | None = None,
+        expanded_prompt: str | None = None,
     ) -> GenerationResult:
         if not locals_:
             raise ProviderUnavailableError(_NO_DOWNLOAD_MSG, user_message=_NO_DOWNLOAD_MSG)
@@ -382,6 +383,8 @@ class ComfyUIProvider:
         }
         if seed is not None:
             meta["seed"] = seed
+        if expanded_prompt:
+            meta["expanded_prompt"] = expanded_prompt
         return GenerationResult(
             provider="comfyui",
             model_id=request.model_id,
@@ -484,18 +487,31 @@ class ComfyUIProvider:
             if source_image is not None:
                 graph = await self._inject_source_image(client, flow, graph, source_image)
             prompt_id = await client.run_workflow(graph, timeout=run_timeout)
-            refs = self._collect_media(await client.history(prompt_id), flow)
+            history = await client.history(prompt_id)
+            refs = self._collect_media(history, flow)
             if not refs:
                 raise ProviderUnavailableError(
                     _NO_IMAGE_RETURNED_MSG, user_message=_NO_IMAGE_RETURNED_MSG
                 )
             locals_ = await self._download_outputs(client, refs, flow.media_type)
+            # The effective prompt only differs from the user's when the PE
+            # rewrote the caption; skip it when the PE is off or the flow has
+            # no text node, so the user prompt is not duplicated.
+            expanded_prompt = (
+                self._collect_prompt_text(history, flow)
+                if prompt_expander and flow.prompt_expander_node
+                else None
+            )
+            if expanded_prompt == request.prompt:
+                expanded_prompt = None
         finally:
             close = getattr(client, "aclose", None)
             if close is not None:
                 await close()
         return self._build_result(
-            request, flow, locals_, seed=seed if seed_nodes and len(seed_nodes) == len(flow.seed_nodes) else None
+            request, flow, locals_,
+            seed=seed if seed_nodes and len(seed_nodes) == len(flow.seed_nodes) else None,
+            expanded_prompt=expanded_prompt,
         )
 
 
@@ -548,3 +564,25 @@ class ComfyUIProvider:
                             }
                         )
         return refs
+
+    @staticmethod
+    def _collect_prompt_text(history: dict, flow: Flow) -> str | None:
+        """Effective prompt published by the flow (``prompt_text_node``).
+
+        ComfyUI exposes a node's ``ui.text`` as a list inside ``/history`` →
+        ``outputs[<node>]["text"][0]``. MiniMax flows point that node at the
+        text feeding the positive conditioning, so with the PE on it is the
+        ``expanded_caption`` produced by Qwen.
+        """
+        node_id = flow.prompt_text_node
+        if not node_id:
+            return None
+        entry = next(iter((history or {}).values()), {}) or {}
+        node_out = (entry.get("outputs") or {}).get(node_id) or {}
+        text = node_out.get("text")
+        if isinstance(text, (list, tuple)):
+            text = text[0] if text else None
+        if not isinstance(text, str):
+            return None
+        text = text.strip()
+        return text or None

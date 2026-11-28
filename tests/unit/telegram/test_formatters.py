@@ -48,6 +48,46 @@ def test_append_prompt_to_caption_no_prompt_returns_caption():
     assert f.append_prompt_to_caption(caption, "") == caption
 
 
+def test_format_expanded_prompt_headers_first_chunk_and_escapes():
+    out = f.format_expanded_prompt("un retrato <oscuro> & sensual")
+
+    assert out == [
+        f"{f.EXPANDED_PROMPT_HEADER}un retrato &lt;oscuro&gt; &amp; sensual"
+    ]
+
+
+def test_format_expanded_prompt_splits_under_telegram_limit_without_breaking_entities():
+    prompt = ("a & b <c> " * 900).strip()
+    out = f.format_expanded_prompt(prompt)
+
+    assert len(out) > 1
+    assert out[0].startswith(f.EXPANDED_PROMPT_HEADER)
+    assert all(len(chunk) <= f.TELEGRAM_MAX_TEXT_LEN for chunk in out)
+    # Each chunk is escaped on its own; joining them must reproduce the full
+    # escaped prompt (no entity was cut in half).
+    joined = "".join(
+        chunk.replace(f.EXPANDED_PROMPT_HEADER, "") for chunk in out
+    )
+    assert joined == f.escape(prompt)
+
+
+def test_format_expanded_prompt_empty_returns_no_messages():
+    assert f.format_expanded_prompt("") == []
+
+
+def test_format_expanded_prompt_measures_utf16_units():
+    """Telegram counts UTF-16 units: non-BMP emoji take two, not one."""
+    prompt = "😀" * (f.TELEGRAM_MAX_TEXT_LEN // 2 + 100)
+
+    out = f.format_expanded_prompt(prompt)
+
+    assert len(out) > 1
+    assert all(
+        len(chunk.encode("utf-16-le")) // 2 <= f.TELEGRAM_MAX_TEXT_LEN
+        for chunk in out
+    )
+
+
 def test_format_model_caption_comfyui():
     # El caption muestra el FLUJO (Ágil solo), sin fila de LoRA (dormido).
     model = {"comfyui_model": "agil_solo"}
