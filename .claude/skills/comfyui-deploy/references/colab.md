@@ -113,14 +113,19 @@ Reglas de la fase:
 Si la fase CPU quedó completa, el lanzador:
 
 1. Reutiliza la sesión `comfy` solo si coincide con la tarjeta y `High-RAM`.
-2. Si no, la detiene y crea una nueva:
+2. Si hay una sesión activa con otra tarjeta, **pregunta**: usarla tal cual
+   (por defecto) o cerrarla y crear la pedida. Si no puede preguntar de forma
+   visible (sin TTY, stderr redirigido o en segundo plano), aborta salvo que se
+   pase `--usar-sesion` o `--reemplazar-sesion`; `--solo` y `--preparar`
+   implican reemplazarla.
+3. Si no hay sesión (o se decidió reemplazar), la crea:
 
 ```bash
 colab --config /home/ubuntu/comfy-colab/sessions.json new -s comfy --gpu A100 --high-mem
 ```
 
-3. Monta Drive si hace falta.
-4. Ejecuta el cuaderno:
+4. Monta Drive si hace falta.
+5. Ejecuta el cuaderno:
 
 ```bash
 colab --config /home/ubuntu/comfy-colab/sessions.json exec -s comfy \
