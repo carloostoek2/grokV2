@@ -169,6 +169,7 @@ def test_flows_returns_registered_flows():
         "agil_edit_nsfw",
         "agil_solo_hq",
         "agil_moody",
+        "agil_moody_edit",
         "agil_moody_hq",
         "agil_edit_hq",
         "donut_face",
@@ -560,6 +561,26 @@ def test_get_flow_agil_solo_edit_edits_with_identity_only():
     assert g["5"]["inputs"]["model"] == ["2", 0]
     assert g["7"]["inputs"]["model"] == ["5", 0]
     assert g["13"]["inputs"]["model"] == ["7", 0]
+
+
+def test_get_flow_agil_moody_edit_clones_solo_edit_with_moody_unet():
+    """Ágil Moody Edit: el mismo grafo que Ágil Solo Edit, solo cambia el UNET."""
+    solo = get_flow("agil_solo_edit")
+    moody = get_flow("agil_moody_edit")
+    assert moody is not None
+    assert moody.name == "Ágil Moody Edit"
+    assert (moody.supports_source, moody.requires_source) == (True, True)
+    assert moody.positive_node == solo.positive_node
+    assert moody.positive_input == solo.positive_input
+    assert moody.seed_nodes == solo.seed_nodes
+    assert moody.save_nodes == solo.save_nodes
+    assert moody.source_node == solo.source_node == "1"
+    g_solo, g_moody = dict(solo.graph), dict(moody.graph)
+    assert g_moody["2"]["inputs"]["unet_name"] == (
+        "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
+    )
+    del g_solo["2"], g_moody["2"]
+    assert g_moody == g_solo
 
 
 def test_render_agil_solo_edit_patches_instruction():

@@ -127,6 +127,7 @@ def test_config_comfyui_keyboard_lists_seeds_and_flows():
         "cfg:comfyui:flow:agil_edit_nsfw",
         "cfg:comfyui:flow:agil_solo",
         "cfg:comfyui:flow:agil_moody",
+        "cfg:comfyui:flow:agil_moody_edit",
         "cfg:comfyui:flow:agil_solo_hq",
         "cfg:comfyui:flow:agil_moody_hq",
         "cfg:comfyui:flow:agil_edit_hq",

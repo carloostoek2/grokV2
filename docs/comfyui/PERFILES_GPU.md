@@ -35,9 +35,16 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 10 |
-| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 9 (con Rapid AIO y MiniMax H3 imagen) |
-| `t4` | T4 16 GB | GGUF Q4_K_M 6,97 GB | no | 2: `agil_solo`, `agil_solo_edit` |
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 11 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 10 (con Rapid AIO y MiniMax H3 imagen) |
+| `t4` | T4 16 GB | GGUF Q4_K_M 7,49 GB | no | 4: `agil_solo`, `agil_solo_edit`, `agil_moody`, `agil_moody_edit` |
+
+`t4` añade Moody (`agil_moody` y `agil_moody_edit`, 2026-11-30): el mismo grafo que sus
+hermanos Krea, con el UNET sustituido por `moodyKrea2Mix_v70_Q4_0.gguf` (Civitai 2739784
+v7, 8,31 GB, arch `krea2`). Ese arch exige el parche de `ComfyUI-GGUF` que declara
+`node_patches`; sin él el loader responde `Unexpected architecture type in GGUF file:
+'krea2'`. El GGUF de Krea Turbo es arch `qwen_image`, por eso el parche no hacía falta
+hasta ahora.
 
 `face_detail_impact` («Detalle cara») queda **fuera de todos los perfiles**: la función
 está retirada (arquitectura SDXL/Impact antigua) y no se descargan sus pesos. Por eso el

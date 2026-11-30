@@ -54,6 +54,9 @@ COMFYUI_FLOWS = (
     ("agil_edit_nsfw", "Ágil Edit NSFW (Qwen)"),
     ("agil_solo", "Ágil solo"),
     ("agil_moody", "Ágil Moody"),
+    # Edición sobre Moody: mismo grafo y LoRA que agil_solo_edit, solo cambia el
+    # UNET (Moody v7). En t4 se sustituye por el GGUF Q4_0.
+    ("agil_moody_edit", "Ágil Moody Edit"),
     ("agil_solo_hq", "Ágil Solo (HQ A100)"),
     ("agil_moody_hq", "Ágil Moody (HQ A100)"),
     ("agil_edit_hq", "Ágil Edit (HQ A100)"),
@@ -106,7 +109,7 @@ FACE_DETAIL_FLOW_ID = "face_detail_impact"
 # T2I id → edit sibling. No entry means the Editar button stays hidden.
 COMFYUI_EDIT_SIBLINGS = {
     "agil_solo": "agil_solo_edit",
-    "agil_moody": "agil_solo_edit",
+    "agil_moody": "agil_moody_edit",
     "agil_solo_hq": "agil_edit_hq",
     "agil_moody_hq": "agil_edit_hq",
     "ohwx_krea2": "ohwx_edit",
@@ -119,6 +122,9 @@ COMFYUI_EDIT_SIBLINGS = {
 # hermano base (agil_solo_edit -> agil_solo, no agil_moody).
 COMFYUI_TEXT_FALLBACKS = {
     "agil_solo_edit": "agil_solo",
+    # Igual que Ágil Solo Edit: sin foto, el hermano T2I de Moody. En t4 el
+    # perfil declara ambos, así que el fallback resuelve.
+    "agil_moody_edit": "agil_moody",
     "agil_edit_hq": "agil_solo_hq",
     "ohwx_edit": "ohwx_krea2",
     # MiniMax H3 Image genera y edita: sin foto se usa el hermano T2I, así que

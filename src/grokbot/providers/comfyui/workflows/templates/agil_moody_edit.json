@@ -1,0 +1,201 @@
+{
+  "_meta": {
+    "id": "agil_moody_edit",
+    "name": "Ágil Moody Edit",
+    "media_type": "image",
+    "positive_node": "8",
+    "positive_input": "prompt",
+    "negative_node": "9",
+    "seed_nodes": [
+      "13"
+    ],
+    "save_nodes": [
+      "15"
+    ],
+    "supports_source": true,
+    "requires_source": true,
+    "source_node": "1",
+    "source_input": "image",
+    "timeout": 600,
+    "source": "Clon exacto de agil_solo_edit sobre Moody Krea 2 Mix v7: mismo grafo krea2edit (Krea2EditModelPatch + Krea2EditGroundedEncode) y la misma LoRA krea2_identity_edit_v2 (habilita la edición); solo cambia el UNET. El perfil t4 sustituye el UNET por el GGUF Q4_0 de Moody (arch krea2; exige el parche de ComfyUI-GGUF), y a100/l4 usan el fp8 de v7. 10 pasos, cfg 1, er_sde/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
+  },
+  "1": {
+    "inputs": {
+      "image": "example.png"
+    },
+    "class_type": "LoadImage"
+  },
+  "2": {
+    "inputs": {
+      "unet_name": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader"
+  },
+  "3": {
+    "inputs": {
+      "clip_name": "qwen3vl_4b_fp8_scaled.safetensors",
+      "type": "krea2",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader"
+  },
+  "4": {
+    "inputs": {
+      "vae_name": "qwen_image_vae.safetensors"
+    },
+    "class_type": "VAELoader"
+  },
+  "5": {
+    "inputs": {
+      "lora_name": "krea2_identity_edit_v2.safetensors",
+      "strength_model": 1,
+      "model": [
+        "2",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly"
+  },
+  "7": {
+    "inputs": {
+      "ref_boost": 1,
+      "ref_boost_a": 1,
+      "fit_mode": "fit",
+      "model": [
+        "5",
+        0
+      ],
+      "source_latent": [
+        "10",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ],
+      "source_image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "Krea2EditModelPatch"
+  },
+  "8": {
+    "inputs": {
+      "prompt": "",
+      "grounding_px": 768,
+      "system_prompt": "",
+      "clip": [
+        "3",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "Krea2EditGroundedEncode"
+  },
+  "9": {
+    "inputs": {
+      "prompt": "",
+      "grounding_px": 768,
+      "system_prompt": "",
+      "clip": [
+        "3",
+        0
+      ],
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "Krea2EditGroundedEncode"
+  },
+  "10": {
+    "inputs": {
+      "pixels": [
+        "1",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "VAEEncode"
+  },
+  "11": {
+    "inputs": {
+      "width": [
+        "12",
+        0
+      ],
+      "height": [
+        "12",
+        1
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptySD3LatentImage"
+  },
+  "12": {
+    "inputs": {
+      "aspect_ratio": "9:16 (Portrait Widescreen)",
+      "megapixels": 1,
+      "multiple": 8
+    },
+    "class_type": "ResolutionSelector"
+  },
+  "13": {
+    "inputs": {
+      "seed": 0,
+      "steps": 10,
+      "cfg": 1,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "7",
+        0
+      ],
+      "positive": [
+        "8",
+        0
+      ],
+      "negative": [
+        "9",
+        0
+      ],
+      "latent_image": [
+        "11",
+        0
+      ]
+    },
+    "class_type": "KSampler"
+  },
+  "14": {
+    "inputs": {
+      "samples": [
+        "13",
+        0
+      ],
+      "vae": [
+        "4",
+        0
+      ]
+    },
+    "class_type": "VAEDecode"
+  },
+  "15": {
+    "inputs": {
+      "filename_prefix": "grokbot/comfyui",
+      "images": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "SaveImage"
+  }
+}
