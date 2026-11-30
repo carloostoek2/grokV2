@@ -426,16 +426,17 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   están en `weights` del perfil `a100` (HF `Comfy-Org/MiniMax-H3`); el VAE fp16
   anterior sale de ese perfil. Los nodos huérfanos del export
   (`ImageScaleToTotalPixels` sin input y su `GetImageSize`) se descartan.
-- **Edición Krea más rápida en T4 (2026-11-30)**: `agil_solo_edit` y su clon
-  `agil_moody_edit` adoptan la geometría del workflow de CGPIXEL: la foto se reescala a
-  **1024 px de alto** (aspecto original, `ResizeImageMaskNode` + `GetImageSize`) y el
-  `EmptySD3LatentImage` toma ese tamaño, en vez de forzar 9:16 @ 1 MP; el sampler baja a
-  **8 pasos**. Con el mismo grafo, en la T4 el UNET GGUF Q4 de Krea medía **242 s** y el
-  fp8 **190 s** (el dequant por capa de ComfyUI-GGUF lo hace más lento), así que el perfil
-  `t4` pasa de `Krea-2-Turbo-Q4_K_M.gguf` a `krea2_turbo_fp8_scaled.safetensors`; Moody
-  conserva su GGUF Q4_0. Referencia medida en el box: el flujo del autor a 1024 px/8
-  pasos corre en **71–115 s**; el bot a 1 MP/10 pasos, **185–192 s**. Un stack de LoRAs
-  del usuario sigue añadiendo carga y no forma parte de la comparación.
+- **Edición Krea más rápida en T4 (2026-11-30)**: `agil_solo_edit`, su clon
+  `agil_moody_edit` y `agil_general_edit` adoptan la geometría del workflow de CGPIXEL: la
+  foto se reescala a **1024 px de alto** (aspecto original, `ResizeImageMaskNode` +
+  `GetImageSize`) y el `EmptySD3LatentImage` toma ese tamaño, en vez de forzar 9:16 @
+  1 MP; los dos primeros bajan además a **8 pasos** (General ya los tenía). Con el mismo
+  grafo, en la T4 el UNET GGUF Q4 de Krea medía **242 s** y el fp8 **190 s** (el dequant
+  por capa de ComfyUI-GGUF lo hace más lento), así que el perfil `t4` pasa de
+  `Krea-2-Turbo-Q4_K_M.gguf` a `krea2_turbo_fp8_scaled.safetensors`; Moody conserva su
+  GGUF Q4_0. Referencia medida en el box: el flujo del autor a 1024 px/8 pasos corre en
+  **71–115 s**; el bot a 1 MP/10 pasos, **185–192 s**. Un stack de LoRAs del usuario sigue
+  añadiendo carga y no forma parte de la comparación.
 
 ### Flujos degradados D8 — ninguno (wave-2/R4 resuelta 2026-09-05)
 

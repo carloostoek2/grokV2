@@ -17,7 +17,7 @@
     "source_node": "1",
     "source_input": "image",
     "timeout": 600,
-    "source": "Edición general sobre Krea 2 Turbo con la LoRA krea2_general_edit_v2 (comfyui-krea2edit v2.0.0): quitar objetos o personas, recolorear, relight, cambiar el fondo o la ropa, reescribir texto, restyle. Mismo grafo que agil_solo_edit; cambian la LoRA, ref_boost 4 y 8 pasos, que es lo que recomienda el autor para ediciones generales. Turbo, cfg 1, 8 pasos, euler/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés). Para poses/identidad usar agil_solo_edit."
+    "source": "Edición general sobre Krea 2 Turbo con la LoRA krea2_general_edit_v2 (comfyui-krea2edit v2.0.0): quitar objetos o personas, recolorear, relight, cambiar el fondo o la ropa, reescribir texto, restyle. Mismo grafo que agil_solo_edit; cambian la LoRA, ref_boost 4 y 8 pasos, que es lo que recomienda el autor para ediciones generales. Turbo, cfg 1, 8 pasos, euler/simple, la fuente se reescala a 1024 px de alto y el latente objetivo toma su tamaño (aspecto de la fuente) en vez de 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés). Para poses/identidad usar agil_solo_edit."
   },
   "1": {
     "inputs": {
@@ -80,7 +80,7 @@
         0
       ],
       "source_image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -96,7 +96,7 @@
         0
       ],
       "image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -112,7 +112,7 @@
         0
       ],
       "image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -121,7 +121,7 @@
   "10": {
     "inputs": {
       "pixels": [
-        "1",
+        "20",
         0
       ],
       "vae": [
@@ -134,24 +134,16 @@
   "11": {
     "inputs": {
       "width": [
-        "12",
+        "21",
         0
       ],
       "height": [
-        "12",
+        "21",
         1
       ],
       "batch_size": 1
     },
     "class_type": "EmptySD3LatentImage"
-  },
-  "12": {
-    "inputs": {
-      "aspect_ratio": "9:16 (Portrait Widescreen)",
-      "megapixels": 1,
-      "multiple": 8
-    },
-    "class_type": "ResolutionSelector"
   },
   "13": {
     "inputs": {
@@ -202,5 +194,26 @@
       ]
     },
     "class_type": "SaveImage"
+  },
+  "20": {
+    "inputs": {
+      "input": [
+        "1",
+        0
+      ],
+      "resize_type": "scale height",
+      "resize_type.height": 1024,
+      "scale_method": "area"
+    },
+    "class_type": "ResizeImageMaskNode"
+  },
+  "21": {
+    "inputs": {
+      "image": [
+        "20",
+        0
+      ]
+    },
+    "class_type": "GetImageSize"
   }
 }

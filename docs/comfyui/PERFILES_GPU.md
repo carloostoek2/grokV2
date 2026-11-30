@@ -111,10 +111,11 @@ nodo. Sin ese parche el loader responde
 
 Desde el 2026-11-16 `t4` ofrece `agil_solo` y `agil_solo_edit`, ambos sobre la misma base
 Krea. Desde el 2026-11-30 esa base es **fp8** (`krea2_turbo_fp8_scaled`), no el GGUF Q4:
-con el mismo grafo, el bot medía 242 s con GGUF y 190 s con fp8. La edición Krea además
-adopta la geometría del workflow del autor (fuente a 1024 px de alto y latente de su
-tamaño, 8 pasos): el flujo del autor corre en 71–115 s y el bot a 1 MP/10 pasos tardaba
-185–192 s. La medición del bot ya con la geometría nueva queda pendiente.
+con el mismo grafo, el bot medía 242 s con GGUF y 190 s con fp8. Los tres flujos de edición
+Krea (`agil_solo_edit`, `agil_moody_edit` y `agil_general_edit`) adoptan además la geometría
+del workflow del autor (fuente a 1024 px de alto y latente de su tamaño; los dos primeros a
+8 pasos, General ya los tenía): el flujo del autor corre en 71–115 s y el bot a 1 MP/10
+pasos tardaba 185–192 s. La medición del bot ya con la geometría nueva queda pendiente.
 
 Qwen Edit en T4 funciona pero no es práctico; por eso `t4` no lo incluye. En L4
 el mismo GGUF no necesita descargar a RAM y debería bajar a ~2–4 min.
