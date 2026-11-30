@@ -277,6 +277,13 @@ Atajo: `colab-comfy +1h` equivale a `colab-comfy ampliar 1h`.
    `preparar_modelos.py`.
 3. Arrancar; la fase CPU descarga solo lo que falte.
 
+Origen de las descargas que hace `preparar_modelos.py` (y la celda 5): **HF por aria2**
+multi-conexión y **Civitai por curl** mono-conexión. Desde 2026-11-30 `b2.civitai.com`
+devuelve `403` a aria2 en algunos archivos (p. ej. `grokstyle_krea2_v2.safetensors`)
+incluso con `-x1 -s1`; curl sigue la redirección firmada y baja con `200`. Si un peso de
+Civitai queda `pendiente` en `preparacion.log`, comprobar que `secrets.env` tenga
+`CIVITAI_TOKEN` y que el log diga `descargando` con curl.
+
 Alternativa dentro de la VM: usar el nodo **Workflow Models Downloader** de la UI o la API
 `POST /workflow-models/download-url` a través del túnel. Después, reiniciar ComfyUI.
 

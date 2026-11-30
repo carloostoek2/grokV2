@@ -182,13 +182,17 @@ Sustituye al `qwen3.5_9b_w4a8_gptq` oficial. Los prompts del PE (nodos 36 y 39)
 llevan una **dirección erótica permanente** (adultos 25+, sin menores, personas
 reales ni no consentimiento) y el toggle 🧠 Expansor de prompt sigue disponible.
 Los perfiles `a100`/`l4`, `preparar_modelos.py` y `scripts/provision_vast_box.sh`
-declaran y descargan el PE heretic, el TE heretic y CROWN. El descargador de
-arranque usa una sola conexión para Civitai (`-x1 -s1`): el CDN rechaza las
-descargas multi-conexión y antes dejaba CROWN fuera de la sesión.
+declaran y descargan el PE heretic, el TE heretic y CROWN. **Civitai va por curl**
+(2026-11-30): `b2.civitai.com` responde `403` a aria2 en algunos archivos —pasó con
+`grokstyle_krea2_v2.safetensors`, que quedó fuera de la sesión— aunque se use una sola
+conexión (`-x1 -s1`); curl sigue la redirección firmada y lo baja con `200`. HF sigue
+por aria2 multi-conexión. `descargar_local.py` (Vast) reintenta hasta 3 veces para cubrir
+los `403` transitorios del CDN.
 Los pesos van al `models/` **activo** del runtime (`/content/ComfyUI_data/models/`, no
 `/content/ComfyUI/models/`): ese runtime arranca con `--base-directory`. En el box
-actual no está instalado el nodo downloader; se descargaron con `aria2c`/`curl` por SSH
-(el CDN de Civitai rechaza descargas multi-conexión).
+actual no está instalado el nodo downloader; se descargaron por SSH con `aria2c`/`curl`.
+`loras/grokstyle_krea2_v2.safetensors` (228.587.784 bytes) se instaló en el box activo el
+2026-11-30 y ya aparece en `GET /models/loras`.
 
 Notas de diseño:
 
