@@ -17,7 +17,7 @@
     "source_node": "1",
     "source_input": "image",
     "timeout": 600,
-    "source": "Krea2 instruction edit ágil: Krea2EditModelPatch + Krea2EditGroundedEncode (comfyui-krea2edit v2.0.0) sobre el mismo par fp8 que Ágil solo (krea2_turbo_fp8_scaled + qwen3vl_4b_fp8_scaled; el perfil a100 lo sustituye a bf16). Sin LoRA de estilo: solo krea2_identity_edit_v2 (habilita la edición). Ajuste 2026-11-30 a lo que recomienda el autor: ref_boost 2 para una sola referencia, target_latent cableado al mismo latente del KSampler (evita que ComfyUI expulse el modelo en GPUs justas) y ref_position aligned (trained). 10 pasos, cfg 1, euler/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
+    "source": "Krea2 instruction edit ágil: Krea2EditModelPatch + Krea2EditGroundedEncode (comfyui-krea2edit v2.0.0) sobre el mismo par fp8 que Ágil solo (krea2_turbo_fp8_scaled + qwen3vl_4b_fp8_scaled; el perfil a100 lo sustituye a bf16). Sin LoRA de estilo: solo krea2_identity_edit_v2 (habilita la edición). Ajuste 2026-11-30 a lo que recomienda el autor: ref_boost 2 para una sola referencia, target_latent cableado al mismo latente del KSampler (evita que ComfyUI expulse el modelo en GPUs justas) y ref_position aligned (trained). Optimización 2026-11-30 (workflow de CGPIXEL): la fuente se reescala a 1024 px de alto antes de encodear y el latente objetivo toma su tamaño (aspecto de la fuente) en vez de 9:16 @ 1 MP; 8 pasos. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
   },
   "1": {
     "inputs": {
@@ -80,7 +80,7 @@
         0
       ],
       "source_image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -96,7 +96,7 @@
         0
       ],
       "image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -112,7 +112,7 @@
         0
       ],
       "image": [
-        "1",
+        "20",
         0
       ]
     },
@@ -121,7 +121,7 @@
   "10": {
     "inputs": {
       "pixels": [
-        "1",
+        "20",
         0
       ],
       "vae": [
@@ -134,29 +134,21 @@
   "11": {
     "inputs": {
       "width": [
-        "12",
+        "21",
         0
       ],
       "height": [
-        "12",
+        "21",
         1
       ],
       "batch_size": 1
     },
     "class_type": "EmptySD3LatentImage"
   },
-  "12": {
-    "inputs": {
-      "aspect_ratio": "9:16 (Portrait Widescreen)",
-      "megapixels": 1,
-      "multiple": 8
-    },
-    "class_type": "ResolutionSelector"
-  },
   "13": {
     "inputs": {
       "seed": 0,
-      "steps": 10,
+      "steps": 8,
       "cfg": 1,
       "sampler_name": "euler",
       "scheduler": "simple",
@@ -202,5 +194,26 @@
       ]
     },
     "class_type": "SaveImage"
+  },
+  "20": {
+    "inputs": {
+      "input": [
+        "1",
+        0
+      ],
+      "resize_type": "scale height",
+      "resize_type.height": 1024,
+      "scale_method": "area"
+    },
+    "class_type": "ResizeImageMaskNode"
+  },
+  "21": {
+    "inputs": {
+      "image": [
+        "20",
+        0
+      ]
+    },
+    "class_type": "GetImageSize"
   }
 }

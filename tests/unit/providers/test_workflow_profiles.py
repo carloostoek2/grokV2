@@ -53,11 +53,21 @@ def test_a100_usa_bf16_para_krea():
     assert clips == ["qwen3vl_4b_bf16.safetensors"]
 
 
-def test_t4_cambia_el_unet_a_gguf_y_quita_weight_dtype():
+def test_t4_usa_krea_fp8_y_moody_gguf():
+    """En la T4 real el GGUF Q4 de Krea es más lento que el fp8 (dequant por
+    capa en ComfyUI-GGUF): medido 242 s vs 190 s con el mismo grafo. El perfil
+    t4 pasa a fp8; Moody conserva su GGUF Q4_0 (arch krea2)."""
     graph = flow_graphs(PROFILES["t4"])["agil_solo_edit"]
     unet = _unet_nodes(graph)[0]
-    assert unet["class_type"] == "UnetLoaderGGUF"
-    assert unet["inputs"] == {"unet_name": "Krea-2-Turbo-Q4_K_M.gguf"}
+    assert unet["class_type"] == "UNETLoader"
+    assert unet["inputs"] == {
+        "unet_name": "krea2_turbo_fp8_scaled.safetensors",
+        "weight_dtype": "default",
+    }
+
+    moody = _unet_nodes(flow_graphs(PROFILES["t4"])["agil_moody_edit"])[0]
+    assert moody["class_type"] == "UnetLoaderGGUF"
+    assert moody["inputs"] == {"unet_name": "moodyKrea2Mix_v70_Q4_0.gguf"}
 
 
 def test_l4_usa_qwen_edit_gguf_pero_krea_sigue_en_fp8():
@@ -131,7 +141,11 @@ def test_resolver_filtra_y_adapta_por_perfil():
         assert [f.id for f in flows()] == list(PROFILES["t4"].flows)
         flow = get_flow("agil_solo_edit")
         assert flow is not None
-        assert flow.graph["2"]["class_type"] == "UnetLoaderGGUF"
+        assert flow.graph["2"]["class_type"] == "UNETLoader"
+        assert (
+            flow.graph["2"]["inputs"]["unet_name"]
+            == "krea2_turbo_fp8_scaled.safetensors"
+        )
         # Flujo de A100 que no cabe en la T4: no existe para el bot.
         assert get_flow("agil_edit_hq") is None
     finally:

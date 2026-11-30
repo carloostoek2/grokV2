@@ -545,11 +545,25 @@ def test_get_flow_agil_solo_edit_edits_with_identity_only():
     # Positivo y negativo son grounded encodes (el text encoder VE la imagen).
     assert g["8"]["class_type"] == "Krea2EditGroundedEncode"
     assert g["9"]["class_type"] == "Krea2EditGroundedEncode"
-    assert g["8"]["inputs"]["image"] == ["1", 0]
+    assert g["8"]["inputs"]["image"] == ["20", 0]
     assert g["13"]["inputs"]["positive"] == ["8", 0]
     assert g["13"]["inputs"]["negative"] == ["9", 0]
-    # Turbo: 10 pasos, cfg 1, er_sde/simple.
-    assert g["13"]["inputs"]["steps"] == 10
+    # Optimización 2026-11-30 (workflow del autor): la fuente se reescala a 1024
+    # de alto y el latente objetivo toma su tamaño (aspecto de la fuente).
+    assert g["20"]["class_type"] == "ResizeImageMaskNode"
+    assert g["20"]["inputs"]["resize_type"] == "scale height"
+    assert g["20"]["inputs"]["resize_type.height"] == 1024
+    assert g["20"]["inputs"]["scale_method"] == "area"
+    assert g["20"]["inputs"]["input"] == ["1", 0]
+    assert g["21"]["class_type"] == "GetImageSize"
+    assert g["21"]["inputs"]["image"] == ["20", 0]
+    assert g["11"]["inputs"]["width"] == ["21", 0]
+    assert g["11"]["inputs"]["height"] == ["21", 1]
+    assert g["10"]["inputs"]["pixels"] == ["20", 0]
+    assert g["7"]["inputs"]["source_image"] == ["20", 0]
+    assert "12" not in g
+    # Turbo: 8 pasos, cfg 1, euler/simple.
+    assert g["13"]["inputs"]["steps"] == 8
     assert g["13"]["inputs"]["cfg"] == 1.0
     assert g["13"]["inputs"]["sampler_name"] == "euler"
     # Ajuste del autor (2026-11-30): ref_boost 2 y target_latent cableado.

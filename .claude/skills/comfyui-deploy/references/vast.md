@@ -137,7 +137,7 @@ token, tras aplicar sustituciones del perfil):
 |---|---|---|---|
 | `a100` | `diffusion_models/krea2_turbo_bf16.safetensors` | `text_encoders/qwen3vl_4b_bf16.safetensors` | `vae/qwen_image_vae.safetensors` |
 | `l4` | `diffusion_models/krea2_turbo_fp8_scaled.safetensors` | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | `vae/qwen_image_vae.safetensors` |
-| `t4` | `diffusion_models/Krea-2-Turbo-Q4_K_M.gguf` | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | `vae/qwen_image_vae.safetensors` |
+| `t4` | `diffusion_models/krea2_turbo_fp8_scaled.safetensors` | `text_encoders/qwen3vl_4b_fp8_scaled.safetensors` | `vae/qwen_image_vae.safetensors` |
 
 Pasos:
 

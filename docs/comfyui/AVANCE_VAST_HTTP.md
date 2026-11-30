@@ -44,6 +44,13 @@
 > catálogo como «Ágil Edit NSFW (Qwen)» junto a `agil_solo_edit` (Krea), con su checkpoint
 > `Qwen-Rapid-AIO-NSFW-v23` de nuevo en los perfiles `a100`/`l4` y en
 > `provision_vast_box.sh`; `t4` no lo ofrece (25 GB no caben en 16 GB).
+>
+> **Update 2026-11-30 — edición Krea más rápida:** `agil_solo_edit` y `agil_moody_edit`
+> reescalan la fuente a 1024 px de alto (`ResizeImageMaskNode` + `GetImageSize`) y derivan
+> de ella el latente objetivo (aspecto de la fuente) en vez de forzar 9:16 @ 1 MP; bajan a
+> 8 pasos. El perfil `t4` pasa a `krea2_turbo_fp8_scaled`: el GGUF Q4 de Krea era más lento
+> (242 s vs 190 s con el mismo grafo) por el dequant por capa. Detalle:
+> `docs/PRODUCT_STATUS.md` §2 y `docs/comfyui/PERFILES_GPU.md`.
 
 # ComfyUI en grokV2 — integración por API HTTP/WS (avance y estado)
 

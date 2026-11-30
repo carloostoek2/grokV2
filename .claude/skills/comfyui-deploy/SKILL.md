@@ -447,7 +447,7 @@ hasta que esto pase.
    ```
 
    Quedan: el UNET del perfil (`krea2_turbo_bf16` en `a100`,
-   `krea2_turbo_fp8_scaled` en `l4`, `Krea-2-Turbo-Q4_K_M.gguf` en `t4`), el TE
+   `krea2_turbo_fp8_scaled` en `l4` y `t4`), el TE
    `qwen3vl_4b_{bf16|fp8_scaled}.safetensors` y `vae/qwen_image_vae.safetensors`.
 4. **Perfiles al box (siempre) y nodo solo si `t4`**. La fase 2 necesita `profiles.py` +
    `profiles/` en el box; en `t4` además se aplica el parche GGUF. `descargar_local.py`
