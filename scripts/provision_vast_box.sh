@@ -43,7 +43,7 @@ PHASES_DEFAULT="preflight env nodes models links workflows restart verify"
 # Custom nodes the flows depend on, pinned to the commits they were validated with.
 NODES=(
   "ComfyUI-Krea2-NAG|https://github.com/iljung1106/ComfyUI-Krea2-NAG.git|0afb38d"
-  "comfyui-krea2edit|https://github.com/lbouaraba/comfyui-krea2edit.git|86f886d"
+  "comfyui-krea2edit|https://github.com/lbouaraba/comfyui-krea2edit.git|13ef60f"
 )
 
 # Weights with a VERIFIED source. Format: path under models/|url|auth(none|hf|civitai)

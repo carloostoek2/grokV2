@@ -385,7 +385,7 @@ Lee `COMFYUI_HOST` y `COMFYUI_PORT` de `.env` si no se pasan por parámetro.
 |---|---|
 | `preflight` | SO, GPU, driver, disco, presencia de ComfyUI y del venv. Avisa si el driver es < 580.65 |
 | `env` | Instala/verifica torch `2.11.0+cu130` (torchvision/torchaudio `0.26.0+cu130`) y comprueba `ldd` sin faltantes. `cu130` exige driver ≥ 580.65; si la instancia es anterior, usar `cu128` (ver `vast-clean-install.md` §5) o no ejecutar esta fase |
-| `nodes` | Clona `ComfyUI-Krea2-NAG` (`0afb38d`) y `comfyui-krea2edit` (`86f886d`) |
+| `nodes` | Clona `ComfyUI-Krea2-NAG` (`0afb38d`) y `comfyui-krea2edit` (`13ef60f`) |
 | `models` | Descarga los pesos con origen verificado del manifiesto (tokens en un archivo 0600, nunca en `argv`) |
 | `links` | Symlink `vae/qwen-image/qwen_image_vae.safetensors` y hardlink `Wan2_1_VAE_fp32` |
 | `workflows` | Copia los templates a `api_workflows/`, **nombrados por `_meta.id`** |

@@ -17,7 +17,7 @@
     "source_node": "1",
     "source_input": "image",
     "timeout": 600,
-    "source": "Clon exacto de agil_solo_edit sobre Moody Krea 2 Mix v7: mismo grafo krea2edit (Krea2EditModelPatch + Krea2EditGroundedEncode) y la misma LoRA krea2_identity_edit_v2 (habilita la edición); solo cambia el UNET. El perfil t4 sustituye el UNET por el GGUF Q4_0 de Moody (arch krea2; exige el parche de ComfyUI-GGUF), y a100/l4 usan el fp8 de v7. 10 pasos, cfg 1, er_sde/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
+    "source": "Clon exacto de agil_solo_edit sobre Moody Krea 2 Mix v7: mismo grafo krea2edit (Krea2EditModelPatch + Krea2EditGroundedEncode, comfyui-krea2edit v2.0.0) y la misma LoRA krea2_identity_edit_v2; solo cambia el UNET. Mismo ajuste del autor (ref_boost 2, target_latent cableado, ref_position aligned). El perfil t4 sustituye el UNET por el GGUF Q4_0 de Moody (arch krea2; exige el parche de ComfyUI-GGUF), y a100/l4 usan el fp8 de v7. 10 pasos, cfg 1, euler/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
   },
   "1": {
     "inputs": {
@@ -59,9 +59,14 @@
   },
   "7": {
     "inputs": {
-      "ref_boost": 1,
+      "ref_boost": 2,
       "ref_boost_a": 1,
       "fit_mode": "fit",
+      "ref_position": "aligned (trained)",
+      "target_latent": [
+        "11",
+        0
+      ],
       "model": [
         "5",
         0
@@ -153,7 +158,7 @@
       "seed": 0,
       "steps": 10,
       "cfg": 1,
-      "sampler_name": "er_sde",
+      "sampler_name": "euler",
       "scheduler": "simple",
       "denoise": 1,
       "model": [

@@ -107,7 +107,7 @@ El cuaderno `~/comfy-colab/Untitled0.ipynb` instala en Drive:
 | `ComfyUI-Manager` | Gestión de nodos |
 | `ComfyUI-GGUF` | UNET/CLIP `.gguf` |
 | `ComfyUI-Krea2-NAG` (`0afb38d`) | `Krea2NormalizedAttentionGuidance`, `Krea2EditNormalizedAttentionGuidance` |
-| `comfyui-krea2edit` (`86f886d`) | `Krea2EditModelPatch`, `Krea2EditGroundedEncode` |
+| `comfyui-krea2edit` (`13ef60f`, v2.0.0) | `Krea2EditModelPatch`, `Krea2EditGroundedEncode`, `ref_position`/`ref_position_a` |
 | `rgthree-comfy` | Utilidades de canvas |
 
 Verificado por API el 2026-10-25: las 4 clases de Krea2/NAG, `SeedNode`,
@@ -124,7 +124,7 @@ bf16 volvieron a descargarse ese día; ver §6.2):
 | `diffusion_models/` | `Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors`, `Moody-Krea-Mix-v7_00002__clean_fp8.safetensors`, `krea2_turbo_bf16.safetensors`, `krea2_turbo_fp8_scaled.safetensors`, `krea2SATDirtyRealism_uncut_fp8.safetensors`, `z_image_turbo_bf16.safetensors`, `qwen_image_edit_2509_fp8_e4m3fn.safetensors`, `qwen_image_edit_2511_fp8mixed.safetensors`, `qwen-image-2.1-UC-fp8.safetensors`, `qwen_image_2.1_int8_convrot.safetensors`, `moss_image_sft_bf16.safetensors`, `moss_image_sft_int8_convrot.safetensors`, `ernie-image-turbo.safetensors`, `wan2.2_ti2v_5B_fp16.safetensors`, `turbo.safetensors`, **`seedvr2_7b_int8_convrot.safetensors`** |
 | `text_encoders/` | `qwen3vl_4b_bf16.safetensors`, `qwen3vl_4b_fp8_scaled.safetensors`, `qwen_3_4b.safetensors`, `qwen_2.5_vl_7b_fp8_scaled.safetensors`, `umt5_xxl_fp8_e4m3fn_scaled.safetensors`, `qwen3.5_9b_*`, `ministral-3-3b` |
 | `vae/` | `qwen_image_vae.safetensors`, `qwen_image_2.1_vae_bf16.safetensors`, `Wan2_1_VAE_fp32.safetensors`, `wan2.2_vae.safetensors`, `ae.safetensors`, **`seedvr2_ema_vae_fp16.safetensors`** |
-| `loras/` | `grokstyle_krea2_v2.safetensors`, `Krea2NSFWV4.safetensors`, `Krea2-realism-V2.safetensors`, `Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors`, `Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors`, `krea2_identity_edit_v2.safetensors` |
+| `loras/` | `grokstyle_krea2_v2.safetensors`, `Krea2NSFWV4.safetensors`, `Krea2-realism-V2.safetensors`, `Qwen-Image-Edit-2509-Lightning-4steps-V1.0-bf16.safetensors`, `Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors`, `krea2_identity_edit_v2.safetensors`, `krea2_general_edit_v2.safetensors` |
 
 **Instalados el 2026-10-25** (descargados en la VM con
 `comfyui-workflow-models-downloader`; los flujos HQ corren):
@@ -137,12 +137,15 @@ bf16 volvieron a descargarse ese día; ver §6.2):
 
 ## 6. Flujos: bloque HQ (menú activo)
 
-El `COMFYUI_FLOWS` registra **19** ids; el menú de Telegram oculta 9 y muestra **10**
-(Ágil solo, Ágil Solo Edit, Ágil Edit NSFW (Qwen), Ágil Moody, Ágil Moody Edit, tres
-`*_hq`, MiniMax H3 Video y MiniMax H3 Imagen; el hermano T2I de imagen queda oculto y se
-usa en automático) en el perfil `a100` desde el 2026-11-30. **Ágil Moody Edit** (2026-11-30)
-es un clon de Ágil Solo Edit con el UNET de Moody v7; en `t4` usa el GGUF Q4_0 y por eso
-ese perfil declara el parche `krea2` de ComfyUI-GGUF. El tuning **candid** del 2026-10-25 vive en
+El `COMFYUI_FLOWS` registra **20** ids; el menú de Telegram oculta 9 y muestra **11**
+(Ágil solo, Ágil Solo Edit, **Ágil Edit General**, Ágil Edit NSFW (Qwen), Ágil Moody, Ágil
+Moody Edit, tres `*_hq`, MiniMax H3 Video y MiniMax H3 Imagen; el hermano T2I de imagen
+queda oculto y se usa en automático) en el perfil `a100` desde el 2026-11-30. **Ágil Edit
+General** usa `krea2_general_edit_v2` (ref_boost 4, 8 pasos) para fondos/objetos/ropa;
+**Ágil Moody Edit** es un clon de Ágil Solo Edit con el UNET de Moody v7 (en `t4` usa el
+GGUF Q4_0 y por eso ese perfil declara el parche `krea2` de ComfyUI-GGUF). Los tres flujos
+de edición usan `comfyui-krea2edit` v2.0.0, `euler/simple`, `ref_position: aligned` y
+`target_latent` cableado. El tuning **candid** del 2026-10-25 vive en
 `src/grokbot/providers/comfyui/workflows/templates/*_hq.json` y, como el bot está en
 `COMFYUI_WORKFLOW_SOURCE=embed`, **aplica sin desplegar nada al box**. El resolver cachea
 los flujos embebidos por proceso (`_flows_cached`): tras editar un template hay que

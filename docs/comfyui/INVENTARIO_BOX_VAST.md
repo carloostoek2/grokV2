@@ -123,7 +123,7 @@ uv pip install --no-cache-dir \
 | ComfyUI-Workflow-Models-Downloader | `c3ef4db` (`v1.8.0-7`) | descarga de pesos desde la UI |
 | rgthree-comfy | (sin `.git`) | utilidades de canvas/nodos |
 | **ComfyUI-Krea2-NAG** | `0afb38d` (`v1.0.2`) | `Krea2NormalizedAttentionGuidance`, `Krea2EditNormalizedAttentionGuidance` |
-| **comfyui-krea2edit** | `86f886d` (`v1.2.5`) | `Krea2EditModelPatch`, `Krea2EditGroundedEncode` |
+| **comfyui-krea2edit** | `13ef60f` (`v2.0.0`) | `Krea2EditModelPatch`, `Krea2EditGroundedEncode`, `ref_position`/`ref_position_a` |
 
 Los dos últimos se instalaron el 2026-10-03 (clone + restart). **No tienen dependencias Python**
 (`dependencies = []` en ambos `pyproject.toml`) y sus imports resuelven contra ComfyUI 0.38.0.
@@ -498,7 +498,7 @@ Fases: `preflight env nodes models links workflows restart verify`.
 |---|---|
 | `preflight` | SO, GPU, driver (avisa si < 580.65), disco, presencia de ComfyUI y del venv |
 | `env` | Instala/verifica el stack torch **2.11.0+cu130** y chequea `ldd` sin faltantes |
-| `nodes` | Clona `ComfyUI-Krea2-NAG` (0afb38d) y `comfyui-krea2edit` (86f886d) |
+| `nodes` | Clona `ComfyUI-Krea2-NAG` (0afb38d) y `comfyui-krea2edit` (13ef60f) |
 | `models` | 8 pesos: 3 de `Comfy-Org/Krea-2`, Moody (`catlover1937`), la LoRA de identidad (`conradlocke`), el VAE de Wan (`Comfy-Org/Wan_2.1_ComfyUI_repackaged`) y 2 de **Civitai** (grokstyle 3278913, DirtyRealism 3372523) |
 | `links` | Symlink `vae/qwen-image/` y hardlink `Wan2_1_VAE_fp32` |
 | `workflows` | Despliega los 12 templates a `api_workflows/`, **nombrados por `_meta.id`** (§7.1) |

@@ -35,9 +35,14 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 11 |
-| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 10 (con Rapid AIO y MiniMax H3 imagen) |
-| `t4` | T4 16 GB | GGUF Q4_K_M 7,49 GB | no | 4: `agil_solo`, `agil_solo_edit`, `agil_moody`, `agil_moody_edit` |
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 12 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 11 (con Rapid AIO y MiniMax H3 imagen) |
+| `t4` | T4 16 GB | GGUF Q4_K_M 7,49 GB | no | 5: `agil_solo`, `agil_solo_edit`, `agil_general_edit`, `agil_moody`, `agil_moody_edit` |
+
+`agil_general_edit` (2026-11-30) usa la segunda LoRA del autor, `krea2_general_edit_v2`
+(1,83 GB): fondos, objetos, ropa y restyle con `ref_boost` 4 y 8 pasos. Las poses y la
+identidad siguen en `agil_solo_edit`/`agil_moody_edit` (Identity Edit V2, `ref_boost` 2).
+Ambos flujos usan `euler/simple` y cablean `target_latent`, como el workflow del autor.
 
 `t4` añade Moody (`agil_moody` y `agil_moody_edit`, 2026-11-30): el mismo grafo que sus
 hermanos Krea, con el UNET sustituido por `moodyKrea2Mix_v70_Q4_0.gguf` (Civitai 2739784
@@ -107,8 +112,8 @@ el mismo GGUF no necesita descargar a RAM y debería bajar a ~2–4 min.
 Desde el 2026-11-24 `l4` también expone `minimax_h3_image` y su hermano T2I
 (`minimax_h3_t2i`): cargan ~45 GB de pesos (UNET 21 GB + TE Qwen3VL-32B 15,7 GB +
 PE Qwen3.5 9B heretic 7,46 GB + VAE) en 24 GB de VRAM, así que ComfyUI offloadea y el
-flujo va lento; se acepta ese coste. Cualquier flujo de perfiles: `a100` 10,
-`l4` 9, `t4` 2.
+flujo va lento; se acepta ese coste. Cualquier flujo de perfiles: `a100` 12,
+`l4` 11, `t4` 5.
 
 ## Cómo añadir o cambiar un peso
 

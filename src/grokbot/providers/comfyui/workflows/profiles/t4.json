@@ -5,6 +5,7 @@
   "flows": [
     "agil_solo",
     "agil_solo_edit",
+    "agil_general_edit",
     "agil_moody",
     "agil_moody_edit"
   ],
@@ -43,6 +44,12 @@
       "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v2.safetensors",
       "auth": "hf",
       "min_size": 1500000000
+    },
+    {
+      "path": "loras/krea2_general_edit_v2.safetensors",
+      "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_general_edit_v2.safetensors",
+      "auth": "hf",
+      "min_size": 1700000000
     },
     {
       "path": "loras/grokstyle_krea2_v2.safetensors",

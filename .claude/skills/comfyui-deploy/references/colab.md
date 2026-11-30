@@ -207,15 +207,17 @@ en el `.ipynb`.
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos | Descarga aprox. |
 |---|---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 (24,5 + 8,3 GB) | fp8mixed (19,1 GB) | 11 | ~112 GB |
-| `l4` | L4 | fp8 (12,2 + 4,9 GB) | GGUF Q4 (12,0 GB) | 10 | ~63 GB |
-| `t4` | T4 16 GB | GGUF Q4 (7,5 GB) + Moody Q4 (8,3 GB) | no | 4 | ~29 GB |
+| `a100` | A100 / H100 | bf16 (24,5 + 8,3 GB) | fp8mixed (19,1 GB) | 12 | ~114 GB |
+| `l4` | L4 | fp8 (12,2 + 4,9 GB) | GGUF Q4 (12,0 GB) | 11 | ~65 GB |
+| `t4` | T4 16 GB | GGUF Q4 (7,5 GB) + Moody Q4 (8,3 GB) | no | 5 | ~31 GB |
 
-Flujos del perfil `t4`: `agil_solo`, `agil_solo_edit`, `agil_moody`, `agil_moody_edit`.
-Medido en T4: 179 s por edición Krea en caliente (257 s el primer pase con carga). Qwen
-Edit funciona pero tarda 775 s, por eso queda fuera. Moody (`moodyKrea2Mix_v70_Q4_0.gguf`,
-arch `krea2`) **exige** el parche `krea2` de `ComfyUI-GGUF`; el GGUF de Krea Turbo es arch
-`qwen_image` y no lo necesitaba.
+Flujos del perfil `t4`: `agil_solo`, `agil_solo_edit`, `agil_general_edit`, `agil_moody`,
+`agil_moody_edit`. Medido en T4: 179 s por edición Krea en caliente (257 s el primer pase
+con carga); con `euler/simple`, `ref_boost` 2 y `target_latent` el pase caliente quedó en
+198 s (2026-11-30). Qwen Edit funciona pero tarda 775 s, por eso queda fuera. Moody
+(`moodyKrea2Mix_v70_Q4_0.gguf`, arch `krea2`) **exige** el parche `krea2` de
+`ComfyUI-GGUF`; el GGUF de Krea Turbo es arch `qwen_image` y no lo necesitaba. Los flujos
+de edición requieren `comfyui-krea2edit` **v2.0.0** (`13ef60f`).
 
 La GPU real manda: la celda 5 vuelve a detectar la tarjeta con `torch.cuda.get_device_name()`
 y la VRAM. Si se pidió una tarjeta y Colab entregó otra, el cuaderno usa la que hay y avisa.
@@ -307,7 +309,7 @@ La celda 7 clona los nodos requeridos y, la primera vez de cada VM, instala sus
 
 - `ComfyUI-GGUF`
 - `ComfyUI-Krea2-NAG` (`0afb38d`)
-- `comfyui-krea2edit` (`86f886d`)
+- `comfyui-krea2edit` (`13ef60f`, v2.0.0)
 - `rgthree-comfy`
 - `seedvr2_videoupscaler`
 - `ComfyUI-Krea2T-Enhancer` (`20dd940`)

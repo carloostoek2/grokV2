@@ -166,6 +166,7 @@ def test_flows_returns_registered_flows():
     assert ids == {
         "agil_solo",
         "agil_solo_edit",
+        "agil_general_edit",
         "agil_edit_nsfw",
         "agil_solo_hq",
         "agil_moody",
@@ -211,6 +212,7 @@ def test_krea2_model_files_are_shared_fp8_across_flows():
     assert turbo_flows == {
         "agil_solo",
         "agil_solo_edit",
+        "agil_general_edit",
         "agil_solo_hq",
         "ohwx_krea2",
         "ohwx_edit",
@@ -549,7 +551,10 @@ def test_get_flow_agil_solo_edit_edits_with_identity_only():
     # Turbo: 10 pasos, cfg 1, er_sde/simple.
     assert g["13"]["inputs"]["steps"] == 10
     assert g["13"]["inputs"]["cfg"] == 1.0
-    assert g["13"]["inputs"]["sampler_name"] == "er_sde"
+    assert g["13"]["inputs"]["sampler_name"] == "euler"
+    # Ajuste del autor (2026-11-30): ref_boost 2 y target_latent cableado.
+    assert g["7"]["inputs"]["ref_boost"] == 2
+    assert g["7"]["inputs"]["target_latent"] == ["11", 0]
     assert g["13"]["inputs"]["scheduler"] == "simple"
     # Una sola LoRA: identidad v2. Ni grokstyle ni la NSFW.
     loras = [

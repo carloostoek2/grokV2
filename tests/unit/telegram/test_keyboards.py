@@ -124,6 +124,7 @@ def test_config_comfyui_keyboard_lists_seeds_and_flows():
         "cfg:comfyui:seed:batch",
         "cfg:comfyui:seed:fixed",
         "cfg:comfyui:flow:agil_solo_edit",
+        "cfg:comfyui:flow:agil_general_edit",
         "cfg:comfyui:flow:agil_edit_nsfw",
         "cfg:comfyui:flow:agil_solo",
         "cfg:comfyui:flow:agil_moody",
@@ -150,8 +151,9 @@ def test_config_comfyui_has_no_legacy_model_lora_refine_rows():
     assert labels[0] == "✅ Semilla aleatoria por imagen"
     # El flujo por defecto (edit) va primero; el seleccionado lleva ✅.
     assert labels[3] == "• Ágil Solo Edit"
-    assert labels[4] == "• Ágil Edit NSFW (Qwen)"
-    assert labels[5] == "✅ Ágil solo"
+    assert labels[4] == "• Ágil Edit General"
+    assert labels[5] == "• Ágil Edit NSFW (Qwen)"
+    assert labels[6] == "✅ Ágil solo"
     for row in rows:
         for b in row:
             if b.callback_data is None:

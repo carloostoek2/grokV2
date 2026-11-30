@@ -17,7 +17,7 @@
     "source_node": "1",
     "source_input": "image",
     "timeout": 600,
-    "source": "Krea2 instruction edit ágil: Krea2EditModelPatch + Krea2EditGroundedEncode (comfyui-krea2edit) sobre el mismo par fp8 que Ágil solo (krea2_turbo_fp8_scaled + qwen3vl_4b_fp8_scaled; el perfil a100 lo sustituye a bf16). Sin LoRA de estilo: solo krea2_identity_edit_v2 (habilita la edición). Reemplaza a grok_edit (2026-11-16): 10 pasos, cfg 1, er_sde/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
+    "source": "Krea2 instruction edit ágil: Krea2EditModelPatch + Krea2EditGroundedEncode (comfyui-krea2edit v2.0.0) sobre el mismo par fp8 que Ágil solo (krea2_turbo_fp8_scaled + qwen3vl_4b_fp8_scaled; el perfil a100 lo sustituye a bf16). Sin LoRA de estilo: solo krea2_identity_edit_v2 (habilita la edición). Ajuste 2026-11-30 a lo que recomienda el autor: ref_boost 2 para una sola referencia, target_latent cableado al mismo latente del KSampler (evita que ComfyUI expulse el modelo en GPUs justas) y ref_position aligned (trained). 10 pasos, cfg 1, euler/simple, 9:16 @ 1 MP. El prompt es una INSTRUCCIÓN de edición (inglés), no una descripción."
   },
   "1": {
     "inputs": {
@@ -59,9 +59,14 @@
   },
   "7": {
     "inputs": {
-      "ref_boost": 1,
+      "ref_boost": 2,
       "ref_boost_a": 1,
       "fit_mode": "fit",
+      "ref_position": "aligned (trained)",
+      "target_latent": [
+        "11",
+        0
+      ],
       "model": [
         "5",
         0
@@ -153,7 +158,7 @@
       "seed": 0,
       "steps": 10,
       "cfg": 1,
-      "sampler_name": "er_sde",
+      "sampler_name": "euler",
       "scheduler": "simple",
       "denoise": 1,
       "model": [
