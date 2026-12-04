@@ -370,6 +370,7 @@ done
 | Síntoma | Causa | Acción |
 |---|---|---|
 | `Endpoint not found (HTTP 404)` | Token del runtime caducado (~1 h) | `refresh_runtime_token.py --config ... --session comfy --recover`; luego `colab-comfy tunnel` |
+| `colab ssh` responde `403 Forbidden` | Se reemplazó el token de creación por el de `list_assignments()`, acotado al puerto 8080, antes del handshake SSH | No refrescar un token aún vigente: `refresh_runtime_token.py` lo conserva si `token_expires_at` no ha vencido; el handshake SSH usa el token de creación |
 | `Session not found` | El alias `comfy` no está registrado en `sessions.json` | Reconstruir el `SessionState` desde `list_assignments()` o relanzar el stack; no editar el JSON a mano |
 | Un segundo `ssh colab-comfy` da 404/429 | La única sesión SSH la ocupa el túnel | No abrir otra; usar el túnel vivo |
 | `DRIVE_NO` | Drive no montó | `colab-comfy` reintenta; revisar permisos de la cuenta |
