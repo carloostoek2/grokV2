@@ -260,8 +260,16 @@ Tras recrear la VM, la primera pasada de un flujo que carga 20 GB desde Drive ta
 | `colab-comfy cache` | Vaciar la caché de nginx |
 | `colab-comfy login` | Cambiar de cuenta de Google |
 | `colab-comfy whoami` | Ver la cuenta activa |
+| `esperar_colab.sh` | Espera una GPU (A100 por defecto), 3 intentos por ciclo, reintento cada 15 min y aviso por Telegram al asignarla |
 
 Atajo: `colab-comfy +1h` equivale a `colab-comfy ampliar 1h`.
+
+Cuando Colab está saturado, `esperar_colab.sh` automatiza el reintento sin
+duplicar el arranque: cada ciclo llama a `colab-comfy <GPU> --sin-fallback
+--sin-preparar`, espera `ESPERA_MIN` (15 min) si no hay capacidad y termina en
+cuanto la sesión se crea. El aviso sale por el bot grokV2 (token de
+`repos/grokV2/.env`) y se envía una sola vez, solo al éxito; los 503 no generan
+mensajes. Log: `~/.local/state/comfy-colab/esperar_colab.log`.
 
 ## 7. Actualizar flujos, pesos, versión o nodos
 
