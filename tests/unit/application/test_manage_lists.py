@@ -100,6 +100,19 @@ def test_packages_and_blacklist_fake_repo():
     assert uc2.get_blacklist() == set()
 
 
+def test_package_export_serializes_persisted_payload():
+    repo = FakeVariablesRepo(lists={"poses": ["de pie"]})
+    uc = _uc(repo)
+    payload = {"lists": {"bodies": ["a", "b"], "hands": ["c"]}, "template": "{body} {hands}"}
+    assert uc.save_package("mi pack", payload) == (True, None)
+
+    document = uc.package_export("mi pack")
+    assert document == json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+    assert json.loads(document.decode("utf-8")) == payload
+
+    assert uc.package_export("no-existe") is None
+
+
 # --- (b) JsonVariablesRepository real + paquete activo (O1/O2) ----------------
 
 def test_package_active_without_constant_list(tmp_path):

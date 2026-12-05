@@ -217,15 +217,25 @@ def test_variables_picker_keyboard():
 def test_packages_keyboards():
     data = flat_callback_data(kb.packages_keyboard(["2b_outfits"]))
     assert data == ["var:pack:view:2b_outfits", "var:pack:new", "var:pack:back"]
-    view_active = flat_callback_data(kb.package_view_keyboard("2b_outfits", "2b_outfits"))
-    assert view_active == ["var:pack:del:2b_outfits", "var:packs", "var:pack:back"]
+    lst = {"poses": ["a", "b"], "angles": ["c"]}
+    view_active = flat_callback_data(kb.package_view_keyboard("2b_outfits", "2b_outfits", lst))
+    assert view_active == [
+        "var:pack:list:2b_outfits:0",
+        "var:pack:list:2b_outfits:1",
+        "var:pack:export:2b_outfits",
+        "var:pack:del:2b_outfits",
+        "var:packs",
+        "var:pack:back",
+    ]
     view_inactive = flat_callback_data(kb.package_view_keyboard("otro", "2b_outfits"))
     assert view_inactive == [
+        "var:pack:export:otro",
         "var:pack:activate:otro",
         "var:pack:del:otro",
         "var:packs",
         "var:pack:back",
     ]
+    assert flat_callback_data(kb.package_list_keyboard("otro")) == ["var:pack:view:otro"]
 
 
 def test_config_provider_keyboard_nano_banana_only_kie_replicate():

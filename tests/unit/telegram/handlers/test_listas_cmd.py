@@ -8,6 +8,8 @@ CRUD add/edit/del + plantilla (entradas de texto FSM), sección de paquetes
 
 from __future__ import annotations
 
+import json
+
 from aiogram import Bot
 
 from conftest import (
@@ -371,6 +373,85 @@ async def test_package_view_and_activate():
     assert deps.variables.active_package_name() == "fiesta"
     # El payload activo reemplazó las listas activas.
     assert deps.variables.get_list("poses") == ["de pie", "saltando"]
+
+
+async def test_package_view_offers_field_items_and_export():
+    deps = make_deps(variables=_packed_variables())
+    dp, deps = await _open_listas(deps)
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    data = flat_callback_data(_last_edit_text(deps)["reply_markup"])
+    # Un botón por campo del paquete (aunque no esté activo) + exportación.
+    assert "var:pack:list:fiesta:0" in data
+    assert "var:pack:list:fiesta:1" in data
+    assert "var:pack:export:fiesta" in data
+    assert "var:pack:activate:fiesta" in data
+
+
+async def test_package_field_items_view_without_activation():
+    deps = make_deps(variables=_packed_variables())
+    dp, deps = await _open_listas(deps)
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    await _cb(dp, "var:pack:list:fiesta:0", mid)  # poses del paquete inactivo
+    edit = _last_edit_text(deps)
+    assert edit["text"].startswith("<b>📦 fiesta · Poses</b> — 2 opcione")
+    assert "1. de pie" in edit["text"]
+    assert "2. saltando" in edit["text"]
+    assert flat_callback_data(edit["reply_markup"]) == ["var:pack:view:fiesta"]
+    # Ver el paquete no lo activa ni toca el archivo activo.
+    assert deps.variables.active_package_name() is None
+    assert deps.variables.get_list("poses") == ["de pie", "sentada"]
+
+
+async def test_package_field_items_back_to_package_view():
+    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    await _cb(dp, "var:pack:list:fiesta:1", mid)
+    assert "1. frontal" in _last_edit_text(deps)["text"]
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    assert _last_edit_text(deps)["text"].startswith("<b>📦 fiesta</b>")
+
+
+async def test_package_field_items_missing_index_shows_notice():
+    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    await _cb(dp, "var:pack:list:fiesta:9", mid)
+    assert _last_edit_text(deps)["text"] == "<b>📦 Ese campo ya no existe en el paquete.</b>"
+
+
+async def test_package_export_sends_json_document():
+    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:fiesta", mid)
+    await _cb(dp, "var:pack:export:fiesta", mid)
+    doc = deps.gateway.calls_by_method("send_document")[-1]
+    assert doc["filename"] == "fiesta.json"
+    payload = json.loads(doc["document"].decode("utf-8"))
+    assert payload["lists"]["poses"] == ["de pie", "saltando"]
+    assert payload["template"] == "{pose} en la {action}"
+    assert _last_answer(deps)["text"] == "Paquete exportado."
+
+
+async def test_package_export_missing_package_alerts():
+    deps = make_deps(variables=_packed_variables())
+    dp, deps = await _open_listas(deps)
+    mid = _panel_id(deps)
+    await _cb(dp, "var:packs", mid)
+    await _cb(dp, "var:pack:view:segundo", mid)
+    assert deps.variables.delete_package("segundo") is True
+    await _cb(dp, "var:pack:export:segundo", mid)
+    ans = _last_answer(deps)
+    assert ans["text"] == "Paquete no encontrado."
+    assert ans["show_alert"] is True
+    assert deps.gateway.calls_by_method("send_document") == []
 
 
 async def test_package_delete_active_refused():

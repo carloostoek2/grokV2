@@ -2,7 +2,8 @@
 
 Parity grok ``variables_flow.py``: menú principal → pantalla de lista
 (añadir/editar/eliminar con picker) → entradas de texto FSM (add/edit/template);
-sección de paquetes (ver/activar/eliminar). El I/O de datos se hace por
+sección de paquetes (ver ítems por campo, activar, exportar JSON y eliminar). El
+I/O de datos se hace por
 :class:`ManageListsUseCase` + el repo ``variables`` del :class:`BotDeps`
 (``get_lists``/``is_valid_list_name``/paquetes); TODO outbound por :class:`ChatUI`
 y ``answer_callback``.
@@ -30,11 +31,13 @@ from aiogram import Dispatcher, F, types
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 
+from grokbot.domain.variables import normalize_items
 from grokbot.telegram.chat_ui import ChatUI
 from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.fsm_states import VAR_TEXT_ENTRY_STATES, VarStates
 from grokbot.telegram.handlers._common import answer_callback
 from grokbot.telegram.keyboards import (
+    package_list_keyboard,
     packages_keyboard,
     package_view_keyboard,
     variables_cancel_keyboard,
@@ -54,6 +57,9 @@ LIST_LABELS = {
 LIST_DISPLAY_MAX = 30
 # Ítems renderizados en el picker (límite de 100 botones inline, con back).
 PICKER_MAX_ITEMS = 90
+# Presupuesto de caracteres del cuerpo al listar ítems de un paquete; Telegram
+# corta en 4096, así que se deja margen para el encabezado y el pie.
+PACKAGE_ITEMS_TEXT_MAX = 3500
 
 
 # --------------------------------------------------------------------------- #
@@ -139,13 +145,26 @@ def _packages_text(packages: list[str], active: str | None) -> str:
         lines.append("Activo: <i>personalizado (editado a mano)</i>\n")
     if not packages:
         lines.append("<i>No hay paquetes guardados todavía.</i>\n")
-    lines.append("Cada paquete es un conjunto de listas + plantilla. Créalo pegando su JSON.")
+    lines.append(
+        "Cada paquete es un conjunto de listas + plantilla. Toca uno para ver "
+        "sus ítems, activarlo o exportarlo, o crea uno pegando su JSON."
+    )
     return "\n".join(lines)
+
+
+def _package_lists(payload: dict) -> dict[str, list[str]]:
+    """Listas de un payload de paquete (``lists`` o el legacy ``fields``)."""
+    raw = payload.get("lists")
+    if not isinstance(raw, dict):
+        raw = payload.get("fields")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(field): normalize_items(items) for field, items in raw.items()}
 
 
 def _package_view_text(payload: dict) -> str:
     slug = str(payload.get("name") or payload.get("slug") or "?")
-    lists = payload.get("lists") or {}
+    lists = _package_lists(payload)
     template = payload.get("template") or ""
     lines = [f"<b>📦 {_esc(slug)}</b>", ""]
     for field, items in lists.items():
@@ -166,6 +185,33 @@ def _package_view_text(payload: dict) -> str:
                 f"• <b>{_esc(str(label))}</b> (<code>{_esc(str(family_id))}</code>){mark}"
             )
     lines.append(f"\n<b>Plantilla:</b> <code>{_esc(_truncate(template, 200))}</code>")
+    return "\n".join(lines)
+
+
+def _package_list_text(slug: str, field: str, items: list[str]) -> str:
+    """Ítems de un campo del paquete, sin activarlo.
+
+    Ajusta la cantidad visible al presupuesto de caracteres de Telegram en vez
+    de cortar a un número fijo, así se ven todos los ítems cuando caben.
+    """
+    label = LIST_LABELS.get(field, field)
+    count = len(items)
+    lines = [f"<b>📦 {_esc(slug)} · {_esc(label)}</b> — {count} opcione{_pluralized(count)}\n"]
+    if not items:
+        lines.append("<i>La lista está vacía.</i>")
+        return "\n".join(lines)
+    used = len(lines[0]) + 1
+    shown = 0
+    for i, item in enumerate(items, 1):
+        line = f"{i}. {_esc(_truncate(item, 100))}"
+        if used + len(line) + 1 > PACKAGE_ITEMS_TEXT_MAX:
+            break
+        lines.append(line)
+        used += len(line) + 1
+        shown += 1
+    hidden = count - shown
+    if hidden > 0:
+        lines.append(f"\n<i>… y {hidden} más.</i>")
     return "\n".join(lines)
 
 
@@ -312,12 +358,45 @@ async def _show_package_view(target: types.Message, state: FSMContext, deps: Bot
         await ui.edit_text(target.message_id, "<b>📦 Paquete no encontrado.</b>", reply_markup=None)
         return
     payload.setdefault("name", slug)
+    lists = _package_lists(payload)
     text = _package_view_text(payload)
     if active == slug:
         text += "\n<i>✅ Este paquete está activo.</i>"
     await _set_panel(state, target)
     ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(target.message_id, text, reply_markup=package_view_keyboard(slug, active))
+    await ui.edit_text(
+        target.message_id,
+        text,
+        reply_markup=package_view_keyboard(slug, active, lists),
+    )
+
+
+async def _show_package_list(
+    target: types.Message, state: FSMContext, deps: BotDeps, slug: str, index: int
+) -> None:
+    """Muestra los ítems de un campo del paquete sin activarlo."""
+    payload = deps.variables.load_package(slug)
+    if payload is None:
+        ui = ChatUI.for_message(deps.gateway, target)
+        await ui.edit_text(target.message_id, "<b>📦 Paquete no encontrado.</b>", reply_markup=None)
+        return
+    fields = list(_package_lists(payload).items())
+    if not 0 <= index < len(fields):
+        ui = ChatUI.for_message(deps.gateway, target)
+        await ui.edit_text(
+            target.message_id,
+            "<b>📦 Ese campo ya no existe en el paquete.</b>",
+            reply_markup=package_list_keyboard(slug),
+        )
+        return
+    field, items = fields[index]
+    await _set_panel(state, target)
+    ui = ChatUI.for_message(deps.gateway, target)
+    await ui.edit_text(
+        target.message_id,
+        _package_list_text(slug, field, items),
+        reply_markup=package_list_keyboard(slug),
+    )
 
 
 async def _show_new_panel(message: types.Message, state: FSMContext, deps: BotDeps, text: str, keyboard) -> None:
@@ -731,6 +810,57 @@ async def handle_pack_view(callback: types.CallbackQuery, state: FSMContext, dep
     await answer_callback(deps.gateway, callback)
 
 
+async def handle_pack_list(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
+    """Ver los ítems de un campo del paquete (sin activarlo)."""
+    if await _reject_non_private_callback(callback, deps):
+        return
+    if await _reject_non_admin_callback(callback, deps):
+        return
+    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
+        return
+    parts = callback.data.split(":")
+    if len(parts) != 5 or parts[2] != "list":
+        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
+        return
+    _, _, _, slug, index_str = parts
+    if not deps.variables.package_exists(slug):
+        await answer_callback(deps.gateway, callback, "Paquete no encontrado.", show_alert=True)
+        return
+    try:
+        index = int(index_str)
+    except ValueError:
+        await answer_callback(deps.gateway, callback, "Campo no válido.", show_alert=True)
+        return
+    await _show_package_list(callback.message, state, deps, slug, index)
+    await answer_callback(deps.gateway, callback)
+
+
+async def handle_pack_export(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
+    """Envía el JSON del paquete como documento para exportarlo fuera del bot."""
+    if await _reject_non_private_callback(callback, deps):
+        return
+    if await _reject_non_admin_callback(callback, deps):
+        return
+    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
+        return
+    parts = callback.data.split(":")
+    if len(parts) != 4:
+        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
+        return
+    slug = parts[3]
+    document = deps.manage_lists.package_export(slug)
+    if document is None:
+        await answer_callback(deps.gateway, callback, "Paquete no encontrado.", show_alert=True)
+        return
+    ui = ChatUI.for_message(deps.gateway, callback.message)
+    await ui.send_document(
+        document,
+        filename=f"{slug}.json",
+        caption=f"📦 Paquete <b>{_esc(slug)}</b>",
+    )
+    await answer_callback(deps.gateway, callback, "Paquete exportado.")
+
+
 async def handle_pack_activate(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
     if await _reject_non_private_callback(callback, deps):
         return
@@ -897,6 +1027,8 @@ def register_listas(dp: Dispatcher, deps: BotDeps) -> None:
     dp.callback_query.register(partial(handle_var_close, deps=deps), lambda c: c.data == "var:close")
     dp.callback_query.register(partial(handle_var_packs, deps=deps), lambda c: c.data == "var:packs")
     dp.callback_query.register(partial(handle_pack_view, deps=deps), lambda c: c.data and c.data.startswith("var:pack:view:"))
+    dp.callback_query.register(partial(handle_pack_list, deps=deps), lambda c: c.data and c.data.startswith("var:pack:list:"))
+    dp.callback_query.register(partial(handle_pack_export, deps=deps), lambda c: c.data and c.data.startswith("var:pack:export:"))
     dp.callback_query.register(partial(handle_pack_activate, deps=deps), lambda c: c.data and c.data.startswith("var:pack:activate:"))
     dp.callback_query.register(partial(handle_pack_del, deps=deps), lambda c: c.data and c.data.startswith("var:pack:del:"))
     dp.callback_query.register(partial(handle_pack_new, deps=deps), lambda c: c.data == "var:pack:new")
@@ -909,4 +1041,5 @@ __all__ = [
     "_list_text",
     "_packages_text",
     "_package_view_text",
+    "_package_list_text",
 ]

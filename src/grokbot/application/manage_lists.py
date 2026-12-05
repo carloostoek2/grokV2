@@ -8,6 +8,8 @@ no-editable sin tocar el repo — nunca KeyError ni contaminación del archivo.
 
 from __future__ import annotations
 
+import json
+
 from grokbot.domain.families import (
     Family,
     family_payload_error,
@@ -149,6 +151,18 @@ class ManageListsUseCase:
 
     def package_content(self, name: str) -> dict | None:
         return self._variables.load_package(name)
+
+    def package_export(self, name: str) -> bytes | None:
+        """JSON UTF-8 de un paquete listo para enviar fuera del bot.
+
+        Serializa el payload tal como está persistido (round-trip con el flujo
+        de creación pegando JSON). ``None`` si el paquete no existe o está
+        corrupto, para que la capa telegram degrade con copy user-safe.
+        """
+        payload = self._variables.load_package(name)
+        if payload is None:
+            return None
+        return json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
 
     def save_package(self, name: str, payload: dict) -> tuple[bool, str | None]:
         return self._variables.save_package(name, payload)

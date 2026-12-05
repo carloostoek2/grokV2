@@ -551,9 +551,29 @@ def family_view_keyboard(family_id: str, active_id: str | None) -> InlineKeyboar
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def package_view_keyboard(slug: str, active_slug: str | None) -> InlineKeyboardMarkup:
-    """Pantalla de un paquete: activar (si no activo), eliminar, volver."""
+def package_view_keyboard(
+    slug: str,
+    active_slug: str | None,
+    lists: dict[str, list[str]] | None = None,
+) -> InlineKeyboardMarkup:
+    """Pantalla de un paquete: ver ítems por campo, exportar, activar, eliminar.
+
+    Los botones de campo usan el índice de inserción (``var:pack:list:<slug>:N``)
+    para evitar nombres de campo con caracteres que rompan el callback_data; el
+    handler resuelve el índice contra el paquete persistido.
+    """
     rows = []
+    for index, (field, items) in enumerate((lists or {}).items()):
+        label = _truncate(str(field), 40)
+        rows.append([
+            InlineKeyboardButton(
+                text=f"👁 {label} ({len(items)})",
+                callback_data=f"var:pack:list:{slug}:{index}",
+            )
+        ])
+    rows.append([
+        InlineKeyboardButton(text="⬇️ Exportar JSON", callback_data=f"var:pack:export:{slug}"),
+    ])
     if active_slug != slug:
         rows.append([
             InlineKeyboardButton(text="✔ Activar", callback_data=f"var:pack:activate:{slug}"),
@@ -564,3 +584,10 @@ def package_view_keyboard(slug: str, active_slug: str | None) -> InlineKeyboardM
     ])
     rows.append([InlineKeyboardButton(text="← Menú", callback_data="var:pack:back")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def package_list_keyboard(slug: str) -> InlineKeyboardMarkup:
+    """Ítems de un campo de un paquete: volver a la vista del paquete."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="← Paquete", callback_data=f"var:pack:view:{slug}")],
+    ])

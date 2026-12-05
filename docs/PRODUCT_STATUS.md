@@ -41,7 +41,7 @@ READ-ONLY; su baseline pre-existente se mantuvo intacto en todo momento.
 ### Características clave
 
 - **Comandos funcionales**: `/start`, `/config` (FSM), `/listas` (CRUD paquetes/plantillas,
-  creación pegando JSON y **familias de coherencia**), `/estado` (tarjeta de configuración),
+  ver ítems y exportar paquetes, creación pegando JSON y **familias de coherencia**), `/estado` (tarjeta de configuración),
   `/variables` + `/var` (batch random + prompt fijo, **`/variables N familia`**,
   multipose, shuffle/blacklist, skip-on-fail, cancel),
   generación de imagen (xai/replicate), video (kie/comfyui), comfyui (imagen por API
@@ -126,6 +126,27 @@ por la calle). Modelo (`domain/families.py`):
   bajo la familia, el batch degrada con `EmptyList` antes de registrar el job.
 - Switch visual por campo (aleatorio/fijo/anulado): **pendiente** para una iteración
   posterior; hoy se consigue quitando/poniendo placeholders en la plantilla.
+
+### Paquetes de variables: ítems y exportación (2026-12-05)
+
+`/listas` → **Paquetes** → tocar un paquete abre su pantalla de opciones sin
+activarlo. Además de activar/eliminar, ahora:
+
+- **Ver ítems por campo**: un botón por lista del paquete (`👁 poses (N)`,
+  `👁 angles (N)`, …) muestra los ítems numerados de ese campo tal como están
+  guardados, aunque el paquete no sea el activo. La vista ajusta cuántos ítems
+  caben al presupuesto de caracteres de Telegram y resume el resto con
+  "… y N más"; el botón **← Paquete** vuelve a la vista del paquete.
+- **Exportar JSON**: envía `<slug>.json` como documento al chat, con el payload
+  persistido tal cual (`lists`, `template` y, si existen, `families`/`family`).
+  El archivo es round-trip con el flujo de creación de paquete pegando JSON.
+- Los botones de campo usan el índice de la lista en el payload (no el nombre
+  del campo) para que nombres arbitrarios no rompan el `callback_data`; se
+  resuelven contra el paquete persistido y fallan con copy user-safe si el
+  campo ya no existe. Paquetes legacy con `fields` (en vez de `lists`) también
+  se pueden inspeccionar. Tests en
+  `tests/unit/telegram/handlers/test_listas_cmd.py` y
+  `tests/unit/application/test_manage_lists.py`.
 
 ### Lote de variables sin tope (2026-11-05)
 
