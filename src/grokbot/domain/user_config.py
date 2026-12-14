@@ -81,6 +81,14 @@ COMFYUI_FLOWS = (
     ("instantid_sdxl", "InstantID SDXL"),
     ("ohwx_krea2", "Ohwx"),
     ("ohwx_edit", "Ohwx Edit"),
+    # Edición con el 2511 original (sin el horneado NSFW): grafo oficial de
+    # Qwen-Image-Edit-2511 + Lightning 4 pasos, con la foto como referencia.
+    # Estaba en templates/_disabled/ desde el retiro del 2509; se reintegra
+    # para poder probar LoRAs de personaje sobre el modelo limpio.
+    ("agil_edit_qwen", "Ágil Edit (Qwen 2511)"),
+    # Texto→imagen con el 2512 (el base T2I de la familia Qwen Image). Sirve
+    # para probar LoRAs de personaje sin la condicion de la foto de referencia.
+    ("qwen2512_t2i", "Qwen 2512 (texto)"),
 )
 DEFAULT_COMFYUI_MODEL = COMFYUI_FLOWS[0][0]
 VALID_COMFYUI_MODELS = tuple(_id for _id, _label in COMFYUI_FLOWS)

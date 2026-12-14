@@ -1,204 +1,239 @@
 {
-  "id": "a100",
-  "label": "A100 / H100 (bf16)",
-  "default_flow": "agil_solo_edit",
-  "flows": [
-    "agil_solo",
-    "agil_solo_edit",
-    "agil_general_edit",
-    "agil_edit_nsfw",
-    "agil_moody",
-    "agil_moody_edit",
-    "agil_solo_hq",
-    "agil_moody_hq",
-    "agil_edit_hq",
-    "minimax_h3_i2v",
-    "minimax_h3_image",
-    "minimax_h3_t2i"
-  ],
-  "substitutions": {
-    "krea2_turbo_fp8_scaled.safetensors": "krea2_turbo_bf16.safetensors",
-    "qwen3vl_4b_fp8_scaled.safetensors": "qwen3vl_4b_bf16.safetensors"
+ "id": "a100",
+ "label": "A100 / H100 (bf16)",
+ "default_flow": "agil_solo_edit",
+ "flows": [
+  "agil_solo",
+  "agil_solo_edit",
+  "agil_general_edit",
+  "agil_edit_nsfw",
+  "agil_moody",
+  "agil_moody_edit",
+  "agil_solo_hq",
+  "agil_moody_hq",
+  "agil_edit_hq",
+  "agil_edit_qwen",
+  "minimax_h3_i2v",
+  "minimax_h3_image",
+  "minimax_h3_t2i",
+  "qwen2512_t2i"
+ ],
+ "substitutions": {
+  "krea2_turbo_fp8_scaled.safetensors": "krea2_turbo_bf16.safetensors",
+  "qwen3vl_4b_fp8_scaled.safetensors": "qwen3vl_4b_bf16.safetensors"
+ },
+ "weights": [
+  {
+   "path": "diffusion_models/krea2_turbo_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_bf16.safetensors",
+   "auth": "none",
+   "min_size": 25000000000
   },
-  "weights": [
-    {
-      "path": "diffusion_models/krea2_turbo_bf16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_bf16.safetensors",
-      "auth": "none",
-      "min_size": 25000000000
-    },
-    {
-      "path": "text_encoders/qwen3vl_4b_bf16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_bf16.safetensors",
-      "auth": "none",
-      "min_size": 8000000000
-    },
-    {
-      "path": "vae/qwen_image_vae.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors",
-      "auth": "none",
-      "min_size": 200000000
-    },
-    {
-      "path": "diffusion_models/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
-      "url": "https://huggingface.co/catlover1937/moody-krea-mix/resolve/main/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
-      "auth": "hf",
-      "min_size": 13000000000
-    },
-    {
-      "path": "diffusion_models/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors",
-      "url": "https://huggingface.co/catlover1937/moody-krea-mix/resolve/main/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors",
-      "auth": "none",
-      "min_size": 7000000000
-    },
-    {
-      "path": "loras/Krea2-realism-V2.safetensors",
-      "url": "https://huggingface.co/RudySen/Krea2-realism-V2/resolve/main/Krea2-realism-V2.safetensors",
-      "auth": "hf",
-      "min_size": 1400000000
-    },
-    {
-      "path": "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
-      "auth": "none",
-      "min_size": 20000000000
-    },
-    {
-      "path": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
-      "auth": "none",
-      "min_size": 8000000000
-    },
-    {
-      "path": "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
-      "url": "https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
-      "auth": "none",
-      "min_size": 700000000
-    },
-    {
-      "path": "checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors",
-      "url": "https://huggingface.co/Phr00t/Qwen-Image-Edit-Rapid-AIO/resolve/main/v23/Qwen-Rapid-AIO-NSFW-v23.safetensors",
-      "auth": "none",
-      "min_size": 25000000000
-    },
-    {
-      "path": "diffusion_models/seedvr2_7b_int8_convrot.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors",
-      "auth": "none",
-      "min_size": 8000000000
-    },
-    {
-      "path": "vae/seedvr2_ema_vae_fp16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
-      "auth": "none",
-      "min_size": 500000000
-    },
-    {
-      "path": "loras/krea2_identity_edit_v2.safetensors",
-      "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v2.safetensors",
-      "auth": "hf",
-      "min_size": 1500000000
-    },
-    {
-      "path": "loras/krea2_general_edit_v2.safetensors",
-      "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_general_edit_v2.safetensors",
-      "auth": "hf",
-      "min_size": 1700000000
-    },
-    {
-      "path": "loras/grokstyle_krea2_v2.safetensors",
-      "url": "https://civitai.com/api/download/models/3278913",
-      "auth": "civitai",
-      "min_size": 200000000
-    },
-    {
-      "path": "loras/Krea2NSFWV4.safetensors",
-      "url": "https://huggingface.co/yufusoft/Krea2_NSFW_V4/resolve/main/KNP_000003000.safetensors",
-      "auth": "none",
-      "min_size": 400000000
-    },
-    {
-      "path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-      "auth": "none",
-      "min_size": 20970379616
-    },
-    {
-      "path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "auth": "none",
-      "min_size": 15687142551
-    },
-    {
-      "path": "text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
-      "url": "https://huggingface.co/Momoking/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4/resolve/main/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
-      "auth": "none",
-      "min_size": 15000000000
-    },
-    {
-      "path": "loras/CROWN_MiniMax_H3_Image_Douyin_Chunyu_Yujie_V1_r16_slim.safetensors",
-      "url": "https://civitai.com/api/download/models/3465545",
-      "auth": "civitai",
-      "min_size": 140000000
-    },
-    {
-      "path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors",
-      "auth": "none",
-      "min_size": 2811065184
-    },
-    {
-      "path": "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
-      "auth": "none",
-      "min_size": 1956192992
-    },
-    {
-      "path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
-      "auth": "none",
-      "min_size": 1956193000
-    },
-    {
-      "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
-      "auth": "none",
-      "min_size": 605254808
-    },
-    {
-      "path": "diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
-      "auth": "none",
-      "min_size": 20979314802
-    },
-    {
-      "path": "text_encoders/p-h3-image_prompt_upsampler_heretic_w4a8.safetensors",
-      "url": "https://huggingface.co/DeepNeuralNerd/Minimax_H3_Image_Prompt_Upsampler_Uncensored_Heretic/resolve/main/p-h3-image_prompt_upsampler_heretic_w4a8.safetensors",
-      "auth": "none",
-      "min_size": 7400000000
-    },
-    {
-      "path": "vae/minimax_h3_image_vae_fp16.safetensors",
-      "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
-      "auth": "none",
-      "min_size": 1168505312
-    },
-    {
-      "path": "loras/RealisticSnapshotKrea2.safetensors",
-      "url": "https://civitai.com/api/download/models/3084537",
-      "auth": "civitai",
-      "min_size": 228587720
-    }
+  {
+   "path": "text_encoders/qwen3vl_4b_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_bf16.safetensors",
+   "auth": "none",
+   "min_size": 8000000000
+  },
+  {
+   "path": "vae/qwen_image_vae.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors",
+   "auth": "none",
+   "min_size": 200000000
+  },
+  {
+   "path": "diffusion_models/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+   "url": "https://huggingface.co/catlover1937/moody-krea-mix/resolve/main/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+   "auth": "hf",
+   "min_size": 13000000000
+  },
+  {
+   "path": "diffusion_models/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors",
+   "url": "https://huggingface.co/catlover1937/moody-krea-mix/resolve/main/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors",
+   "auth": "none",
+   "min_size": 7000000000
+  },
+  {
+   "path": "loras/Krea2-realism-V2.safetensors",
+   "url": "https://huggingface.co/RudySen/Krea2-realism-V2/resolve/main/Krea2-realism-V2.safetensors",
+   "auth": "hf",
+   "min_size": 1400000000
+  },
+  {
+   "path": "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+   "auth": "none",
+   "min_size": 20000000000
+  },
+  {
+   "path": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+   "auth": "none",
+   "min_size": 8000000000
+  },
+  {
+   "path": "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+   "url": "https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+   "auth": "none",
+   "min_size": 700000000
+  },
+  {
+   "path": "checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors",
+   "url": "https://huggingface.co/Phr00t/Qwen-Image-Edit-Rapid-AIO/resolve/main/v23/Qwen-Rapid-AIO-NSFW-v23.safetensors",
+   "auth": "none",
+   "min_size": 25000000000
+  },
+  {
+   "path": "diffusion_models/seedvr2_7b_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors",
+   "auth": "none",
+   "min_size": 8000000000
+  },
+  {
+   "path": "vae/seedvr2_ema_vae_fp16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
+   "auth": "none",
+   "min_size": 500000000
+  },
+  {
+   "path": "loras/krea2_identity_edit_v2.safetensors",
+   "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v2.safetensors",
+   "auth": "hf",
+   "min_size": 1500000000
+  },
+  {
+   "path": "loras/krea2_general_edit_v2.safetensors",
+   "url": "https://huggingface.co/conradlocke/krea2-identity-edit/resolve/main/krea2_general_edit_v2.safetensors",
+   "auth": "hf",
+   "min_size": 1700000000
+  },
+  {
+   "path": "loras/grokstyle_krea2_v2.safetensors",
+   "url": "https://civitai.com/api/download/models/3278913",
+   "auth": "civitai",
+   "min_size": 200000000
+  },
+  {
+   "path": "loras/Krea2NSFWV4.safetensors",
+   "url": "https://huggingface.co/yufusoft/Krea2_NSFW_V4/resolve/main/KNP_000003000.safetensors",
+   "auth": "none",
+   "min_size": 400000000
+  },
+  {
+   "path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
+   "auth": "none",
+   "min_size": 20970379616
+  },
+  {
+   "path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+   "auth": "none",
+   "min_size": 15687142551
+  },
+  {
+   "path": "text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
+   "url": "https://huggingface.co/Momoking/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4/resolve/main/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
+   "auth": "none",
+   "min_size": 15000000000
+  },
+  {
+   "path": "loras/CROWN_MiniMax_H3_Image_Douyin_Chunyu_Yujie_V1_r16_slim.safetensors",
+   "url": "https://civitai.com/api/download/models/3465545",
+   "auth": "civitai",
+   "min_size": 140000000
+  },
+  {
+   "path": "vae/minimax_h3_video_vae_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_int8_convrot.safetensors",
+   "auth": "none",
+   "min_size": 2811065184
+  },
+  {
+   "path": "loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+   "auth": "none",
+   "min_size": 1956192992
+  },
+  {
+   "path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+   "auth": "none",
+   "min_size": 1956193000
+  },
+  {
+   "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
+   "auth": "none",
+   "min_size": 605254808
+  },
+  {
+   "path": "diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors",
+   "auth": "none",
+   "min_size": 20979314802
+  },
+  {
+   "path": "text_encoders/p-h3-image_prompt_upsampler_heretic_w4a8.safetensors",
+   "url": "https://huggingface.co/DeepNeuralNerd/Minimax_H3_Image_Prompt_Upsampler_Uncensored_Heretic/resolve/main/p-h3-image_prompt_upsampler_heretic_w4a8.safetensors",
+   "auth": "none",
+   "min_size": 7400000000
+  },
+  {
+   "path": "vae/minimax_h3_image_vae_fp16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/MiniMax-H3-Image/resolve/main/vae/minimax_h3_image_vae_fp16.safetensors",
+   "auth": "none",
+   "min_size": 1168505312
+  },
+  {
+   "path": "loras/RealisticSnapshotKrea2.safetensors",
+   "url": "https://civitai.com/api/download/models/3084537",
+   "auth": "civitai",
+   "min_size": 228587720
+  },
+  {
+   "path": "diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors",
+   "auth": "none",
+   "min_size": 20000000000
+  }
+ ],
+ "symlinks": [
+  [
+   "clip/qwen3vl_4b_bf16.safetensors",
+   "../text_encoders/qwen3vl_4b_bf16.safetensors"
   ],
-  "symlinks": [
-    ["clip/qwen3vl_4b_bf16.safetensors", "../text_encoders/qwen3vl_4b_bf16.safetensors"],
-    ["clip/qwen_2.5_vl_7b_fp8_scaled.safetensors", "../text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"],
-    ["unet/krea2_turbo_bf16.safetensors", "../diffusion_models/krea2_turbo_bf16.safetensors"],
-    ["unet/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors", "../diffusion_models/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"],
-    ["unet/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors", "../diffusion_models/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors"],
-    ["unet/qwen_image_edit_2511_fp8mixed.safetensors", "../diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors"],
-    ["unet/seedvr2_7b_int8_convrot.safetensors", "../diffusion_models/seedvr2_7b_int8_convrot.safetensors"],
-    ["vae/qwen-image/qwen_image_vae.safetensors", "../qwen_image_vae.safetensors"],
-    ["loras/KNP_000003000.safetensors", "Krea2NSFWV4.safetensors"]
+  [
+   "clip/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+   "../text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"
+  ],
+  [
+   "unet/krea2_turbo_bf16.safetensors",
+   "../diffusion_models/krea2_turbo_bf16.safetensors"
+  ],
+  [
+   "unet/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+   "../diffusion_models/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
+  ],
+  [
+   "unet/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors",
+   "../diffusion_models/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors"
+  ],
+  [
+   "unet/qwen_image_edit_2511_fp8mixed.safetensors",
+   "../diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors"
+  ],
+  [
+   "unet/seedvr2_7b_int8_convrot.safetensors",
+   "../diffusion_models/seedvr2_7b_int8_convrot.safetensors"
+  ],
+  [
+   "vae/qwen-image/qwen_image_vae.safetensors",
+   "../qwen_image_vae.safetensors"
+  ],
+  [
+   "loras/KNP_000003000.safetensors",
+   "Krea2NSFWV4.safetensors"
   ]
+ ]
 }

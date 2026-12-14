@@ -600,17 +600,3 @@ PY
     «A security error has occurred. Please check the terminal logs» (403/404). Se abre con
     ComfyUI parado (`True` en `allow_git_url_install` y `allow_pip_install`) y solo vale con
     `--listen` de loopback. Es parte del despliegue (fase 0.8), no un arreglo posterior.
-
-## 9. Face Swap en Vast (despliegue aparte)
-
-`~/comfy-colab/vast_faceswap/` contiene un despliegue independiente de FaceFusion 3.9.1 en
-`/workspace/faceswap` (HyperSwap 1a 256 + GPEN-BFR-512). Comparte GPU con ComfyUI:
-
-- Si ComfyUI tiene modelos cargados (~28 GB), FaceFusion se queda sin VRAM.
-- `face_swap_lote.py --free-comfyui` llama a `http://localhost:18188/free` para descargar
-  los modelos de ComfyUI antes de empezar; ComfyUI los recarga en el siguiente prompt.
-- No forma parte del provider ComfyUI del bot. Se documenta aquí solo para no confundirlo
-  con el despliegue principal.
-
-Archivos: `setup_faceswap.sh`, `face_swap_lote.py`,
-`face_swap_hyperswap_lotes_vastai.ipynb`, `README.md`.

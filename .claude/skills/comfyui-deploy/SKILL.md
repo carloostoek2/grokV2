@@ -118,7 +118,6 @@ nginx/                       # estado del proxy (run/cache/logs)
 secrets.env                  # CIVITAI_TOKEN / HF_TOKEN (0600, NO versionar)
 sessions.json                # estado de colab-cli (symlink a ~/.config/colab-cli/)
 instancia_actual.txt         # registro local de la instancia (0600, NO versionar) — §0
-vast_faceswap/               # despliegue aparte de FaceFusion en Vast (opcional)
 ```
 
 ### Runtime Colab (dentro de la VM)

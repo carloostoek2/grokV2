@@ -181,6 +181,8 @@ def test_flows_returns_registered_flows():
         "instantid_sdxl",
         "ohwx_krea2",
         "ohwx_edit",
+        "agil_edit_qwen",
+        "qwen2512_t2i",
         "minimax_h3_i2v",
         "minimax_h3_image",
         "minimax_h3_t2i",
