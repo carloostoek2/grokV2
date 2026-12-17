@@ -35,8 +35,8 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 12 |
-| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 11 (con Rapid AIO y MiniMax H3 imagen) |
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 12 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 11 (con Rapid AIO y MiniMax H3 imagen) |
 | `t4` | T4 16 GB | fp8 13,14 GB (staged) | no | 5: `agil_solo`, `agil_solo_edit`, `agil_general_edit`, `agil_moody`, `agil_moody_edit` |
 
 `agil_general_edit` (2026-11-30) usa la segunda LoRA del autor, `krea2_general_edit_v2`

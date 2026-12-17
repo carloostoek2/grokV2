@@ -51,6 +51,9 @@ def test_a100_usa_bf16_para_krea():
         if isinstance(node, dict) and node.get("class_type") == "CLIPLoader"
     ]
     assert clips == ["qwen3vl_4b_bf16.safetensors"]
+    qwen = _unet_nodes(flow_graphs(PROFILES["a100"])["agil_edit_qwen"])[0]
+    assert qwen["class_type"] == "UNETLoader"
+    assert qwen["inputs"]["unet_name"] == "qwen_image_edit_2511_bf16.safetensors"
 
 
 def test_t4_usa_krea_fp8_y_moody_gguf():
@@ -70,11 +73,11 @@ def test_t4_usa_krea_fp8_y_moody_gguf():
     assert moody["inputs"] == {"unet_name": "moodyKrea2Mix_v70_Q4_0.gguf"}
 
 
-def test_l4_usa_qwen_edit_gguf_pero_krea_sigue_en_fp8():
+def test_l4_usa_qwen_edit_bf16_y_krea_en_fp8():
     graphs = flow_graphs(PROFILES["l4"])
     qwen = _unet_nodes(graphs["agil_edit_hq"])[0]
-    assert qwen["class_type"] == "UnetLoaderGGUF"
-    assert qwen["inputs"]["unet_name"] == "qwen-image-edit-2511-Q4_K_M.gguf"
+    assert qwen["class_type"] == "UNETLoader"
+    assert qwen["inputs"]["unet_name"] == "qwen_image_edit_2511_bf16.safetensors"
     krea = _unet_nodes(graphs["agil_solo_edit"])[0]
     assert krea["class_type"] == "UNETLoader"
     assert krea["inputs"]["unet_name"] == "krea2_turbo_fp8_scaled.safetensors"

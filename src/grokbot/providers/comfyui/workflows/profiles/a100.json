@@ -20,7 +20,8 @@
  ],
  "substitutions": {
   "krea2_turbo_fp8_scaled.safetensors": "krea2_turbo_bf16.safetensors",
-  "qwen3vl_4b_fp8_scaled.safetensors": "qwen3vl_4b_bf16.safetensors"
+  "qwen3vl_4b_fp8_scaled.safetensors": "qwen3vl_4b_bf16.safetensors",
+  "qwen_image_edit_2511_fp8mixed.safetensors": "qwen_image_edit_2511_bf16.safetensors"
  },
  "weights": [
   {
@@ -60,10 +61,10 @@
    "min_size": 1400000000
   },
   {
-   "path": "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
-   "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+   "path": "diffusion_models/qwen_image_edit_2511_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_bf16.safetensors",
    "auth": "none",
-   "min_size": 20000000000
+   "min_size": 40000000000
   },
   {
    "path": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
@@ -220,8 +221,8 @@
    "../diffusion_models/Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors"
   ],
   [
-   "unet/qwen_image_edit_2511_fp8mixed.safetensors",
-   "../diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors"
+   "unet/qwen_image_edit_2511_bf16.safetensors",
+   "../diffusion_models/qwen_image_edit_2511_bf16.safetensors"
   ],
   [
    "unet/seedvr2_7b_int8_convrot.safetensors",

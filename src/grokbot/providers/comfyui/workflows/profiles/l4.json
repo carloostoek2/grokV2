@@ -1,6 +1,6 @@
 {
  "id": "l4",
- "label": "L4 24 GB (fp8 + Qwen GGUF)",
+ "label": "L4 24 GB (fp8 + Qwen bf16)",
  "default_flow": "agil_solo_edit",
  "flows": [
   "agil_solo",
@@ -18,7 +18,7 @@
   "qwen2512_t2i"
  ],
  "substitutions": {
-  "qwen_image_edit_2511_fp8mixed.safetensors": "qwen-image-edit-2511-Q4_K_M.gguf",
+  "qwen_image_edit_2511_fp8mixed.safetensors": "qwen_image_edit_2511_bf16.safetensors",
   "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
  },
  "weights": [
@@ -53,10 +53,10 @@
    "min_size": 1400000000
   },
   {
-   "path": "diffusion_models/qwen-image-edit-2511-Q4_K_M.gguf",
-   "url": "https://huggingface.co/unsloth/Qwen-Image-Edit-2511-GGUF/resolve/main/qwen-image-edit-2511-Q4_K_M.gguf",
+   "path": "diffusion_models/qwen_image_edit_2511_bf16.safetensors",
+   "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_bf16.safetensors",
    "auth": "none",
-   "min_size": 10000000000
+   "min_size": 40000000000
   },
   {
    "path": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
@@ -179,8 +179,8 @@
    "../diffusion_models/Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
   ],
   [
-   "unet/qwen-image-edit-2511-Q4_K_M.gguf",
-   "../diffusion_models/qwen-image-edit-2511-Q4_K_M.gguf"
+   "unet/qwen_image_edit_2511_bf16.safetensors",
+   "../diffusion_models/qwen_image_edit_2511_bf16.safetensors"
   ],
   [
    "unet/seedvr2_7b_int8_convrot.safetensors",
