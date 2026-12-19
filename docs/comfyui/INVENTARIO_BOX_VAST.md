@@ -378,30 +378,43 @@ aceptar foto *opcionalmente* sin exigirla.
 
 ### 8.1 Cambios que tocan el **bot** (provider, resolver, `_meta` de un flujo)
 
-El bot corre en la máquina del repo como **servicio de usuario systemd** (`grok-bot.service`,
-gestionado por el shell `grokbot`). **No recarga código solo: hay que reiniciarlo.**
+> **Operación actual (contenedores, corte 2026-12-17):** el bot de producción corre en el
+> contenedor `grokv2-bot` del stack `/home/ubuntu/stacks/grokv2/`
+> (`network_mode: host` para compartir el túnel `colab-comfy`). El servicio systemd del
+> host `grok-bot.service` quedó `inactive`/`disabled`. **No lo reactives ni ejecutes el bot
+> local junto al contenedor** (doble polling `409` / doble sesión de Colab `429`). Detalle
+> operativo en [`../CONTENEDORES.md`](../CONTENEDORES.md). El resto de esta sección conserva
+> la receta histórica de verificación del box Vast.
+
+**No recarga código solo: hay que reiniciar el contenedor** (operación mutante; requiere
+aprobación explícita). Para aplicar cambios de código nuevos, usa `deploy.sh grokv2` con
+aprobación; un `restart` solo reinicia la imagen actual.
 
 ```bash
-grokbot status          # estado + pid
-grokbot restart         # ← obligatorio tras cambiar código del bot
-grokbot logs            # journal en vivo (ctrl-c para salir)
+stackctl ps grokv2          # estado del contenedor
+stackctl health grokv2      # salud del healthcheck
+stackctl logs grokv2 bot    # logs del contenedor
+stackctl restart grokv2 bot --yes   # ← obligatorio tras cambiar código del bot (con aprobación)
 ```
 
 Puntos a verificar, en orden:
 
 1. **Suite completa en verde** (no solo el módulo tocado — hay convenciones fijadas en tests
-   ajenos): `.venv/bin/pytest -q`.
+   ajenos): `.venv/bin/pytest -q` (o `check-all.sh`, que corre `pytest` en contenedor
+   efímero aislado con `grokv2-bot:local`).
 2. **Si cambió algún `_meta`: desplegar el JSON al box.** En runtime el flujo se lee del
    `api_workflows/` remoto, no del template del repo — si no se despliega, el cambio **no
-   aplica** (y no falla: usa el valor viejo).
+   aplica** (y no falla: usa el valor viejo). En el runtime actual de Colab el bot usa
+   `COMFYUI_WORKFLOW_SOURCE=embed`, así que la fuente es `workflows/templates/` del repo.
    ```bash
    scp -P <COMFYUI_PORT> templates/<id>.json \
        root@<COMFYUI_HOST>:/workspace/ComfyUI/user/default/api_workflows/<id>.json
    ```
    El archivo remoto debe llamarse por `_meta.id`, **no** por el nombre del template (§7.1).
-3. **Reiniciar el bot** (`grokbot restart`) y confirmar en el journal que el flujo se carga
-   desde el box — la línea sana es `Loaded ComfyUI workflow <id> from remote`. Si dice `rc=1`
-   cayó al fallback embebido **sin fallar** (§7.1).
+3. **Reiniciar el bot** (`stackctl restart grokv2 bot --yes`, con aprobación) y confirmar en
+   los logs `stackctl logs grokv2 bot` que el flujo se carga desde el box — la línea sana
+   es `Loaded ComfyUI workflow <id> from remote`. Si dice `rc=1` cayó al fallback embebido
+   **sin fallar** (§7.1).
 4. **Menú**: `/config` → ComfyUI debe listar el flujo por su nombre.
 5. **Generación real**, no solo tests: mandar un prompt (y una foto, si es flujo de edición).
 
@@ -519,7 +532,8 @@ Fases: `preflight env nodes models links workflows restart verify`.
    tabla de §5 y agregarlos al manifiesto del script.**
 3. **Los secretos**: `CIVITAI_TOKEN` (las descargas de Civitai dan 401 sin él) y `HF_TOKEN`
    (solo si algún repo de HF pasa a estar gated).
-4. **Reiniciar el bot**: vive en la máquina del repo, no en el box → `grokbot restart` (§8.1).
+4. **Reiniciar el bot**: en producción es el contenedor `grokv2-bot` (ver §8.1 y
+   `../CONTENEDORES.md`); no reactives `grok-bot.service` del host.
 5. **La decisión de configuración**: qué flujos quedan habilitados, con qué pasos/CFG y con qué
    resolución. El script despliega lo que haya en `templates/`; no juzga si está bien.
 

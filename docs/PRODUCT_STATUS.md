@@ -1,12 +1,26 @@
 # grokV2 — Estado de producto (consolidado)
 
+> **Estado operativo actual (verificado 2026-12-19; corte 2026-12-17 16:07 UTC):**
+> producción corre en Docker como el contenedor `grokv2-bot` en
+> `/home/ubuntu/stacks/grokv2/` (servicio `bot`, `network_mode: host` para el túnel
+> `colab-comfy`). El servicio systemd del host `grok-bot.service` quedó `inactive` y
+> `disabled`. No ejecutes contenedor y systemd a la vez (doble polling `409` / doble
+> sesión de Colab `429`). Operación, despliegue y rollback:
+> `docs/CONTENEDORES.md`. Las menciones a `grok-bot.service`/`grokbot` en secciones
+> históricas son registro de la etapa systemd (2026-09-04 a 2026-12-16/17); el reinicio
+> operativo actual es del contenedor con `stackctl restart grokv2 bot --yes` o
+> `deploy.sh grokv2` (con aprobación).
+
 > Fuente única de estado del producto `grokbot` (@grokV2). Arquitectura objetivo:
 > `docs/SPEC_REFACTOR.md`. Fecha de consolidación: 2026-09-05.
 > HEAD verificado: `622ee5e` + fix Replicate i2i — suite completa **682 passed** · baseline `grok/**` intacto.
 > Wave de hardening R8/R9/R10 + smoke live + deploy (2026-09-04) cerrados (detalle §3/§5) y
 > **wave-2/R4 cerrada 2026-09-05**: los **9 flujos** que degradaban D8 ya NO degradan —
-> operan con backing completo (§2/§3). `D8_COMMANDS == ()`. **Deploy: grokV2 corre
-> permanente** como `grok-bot.service`, administrado por el shell `grokbot` (detalle §3/§4.2).
+> operan con backing completo (§2/§3). `D8_COMMANDS == ()`. **Deploy histórico
+> (2026-09-04, superseded 2026-12-17):** grokV2 corrió como `grok-bot.service`,
+> administrado por el shell `grokbot`, hasta el corte a contenedores. Hoy producción es
+> el contenedor `grokv2-bot`; systemd está `inactive`/`disabled` (detalle §4.2 y
+> `docs/CONTENEDORES.md`).
 > **Slice ComfyUI HTTP/WS (2026-09-05)**: `aa65651`→`e5ead0e` — el provider ComfyUI conduce
 > la API nativa (REST+WS) vía túnel SSH; **refine 2-stage fuera del alcance (dormido)**.
 > **Manejo por flujos (`b95dccd` + `ca37e72` + `622ee5e`, 2026-09-05)**: el `/config` de
@@ -311,8 +325,9 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   apunta a los ids del nuevo export: positivo `433:111`, negativo `433:110`, seed `433:3`, save `469`
   y fuente `78` (`LoadImage` → `FluxKontextImageScale`). Las entradas anteriores que describen
   Ágil Edit como 2511 GGUF quedan como histórico. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es
-  la fuente de verdad, y aplicar el cambio incluye reiniciar `grok-bot.service` (skill `comfy-add-flow`,
-  modo «reemplazar»).
+  la fuente de verdad; en la etapa systemd aplicar el cambio incluía reiniciar `grok-bot.service`,
+  hoy reinicia el contenedor `grokv2-bot` (`stackctl restart grokv2 bot --yes` o `deploy.sh grokv2`,
+  con aprobación) (skill `comfy-add-flow`, modo «reemplazar»).
 - **Ágil Edit HQ + vuelta a 2511 (`agil_edit_hq` nuevo, `agil_edit_qwen` retocado, 2026-10-30)**:
   el flujo de edición por defecto vuelve a **Qwen-Image-Edit-2511**, ahora en **fp8mixed**
   (antes 2509 fp8 desde `7c018bf`; el 2511 anterior era GGUF Q4_K_M), portado a mano de la
@@ -334,8 +349,9 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   **A/B del envoltorio de prompt (descartado)**: mismo seed, añadir
   «Photorealistic, natural skin texture, visible pores, no retouching» al prompt bajó la
   microtextura del recorte (edge_std 0,0673 → 0,0648); no se añade prefijo/sufijo automático
-  al resolver. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es la fuente de verdad y aplicar el
-  cambio incluye reiniciar `grok-bot.service`.
+  al resolver. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es la fuente de verdad; en la
+  etapa systemd aplicar el cambio incluía reiniciar `grok-bot.service`, hoy reinicia el
+  contenedor `grokv2-bot` (ver §4.2 y `docs/CONTENEDORES.md`).
 - **Pesos bf16 restaurados en el runtime Colab (2026-10-30)**: la VM recreada había perdido
   `krea2_turbo_bf16` y `qwen3vl_4b_bf16`, así que **los 7 flujos `*_hq` fallaban** con
   `value_not_in_list`. Se descargaron de `Comfy-Org/Krea-2` (26,3 GB + 8,9 GB) y la
@@ -482,7 +498,7 @@ resueltos; wave-2/R4 resuelta (R4 abajo). Ver commits y cierre en
 | **R9** | Sin límites de uso + perímetro | hardening / decisión | **Cerrado por decisión** — sin tope de procesos ni cuota horaria (`2bbfdd3`, `5900809`); gate SOLO chat privado + aviso de allowlist abierta (`5e9e88b`). |
 | **R10** | Tope 50MB duplicado; URL firmada | hardening / decisión | **Resuelto** — `096dd0d` (tope único `MAX_MEDIA_BYTES`); la URL se muestra: camino de recuperación por decisión del owner. |
 | **R4** | Flujos degradados D8 (§2) — 9 flujos sin backing | follow-up de producto (wave 2) | **Resuelto (wave-2/R4, 2026-09-05)** — `fa2d1e0`→`841df64`, suite **653 passed**, review-loops 0-issues. Item 1 utilidades (`fa2d1e0`→`681ba13`): pack JSON en `/listas`, long-prompt >1020, álbumes, `/estado` tarjeta. Item 2 Face Swap (`db8a43b`→`3d0dc37`): `/cambiar_source` + confirm single/batch. Item 3 edición `/s` (`fd8dd43`→`841df64`): `/cambiar_referencia` + regen integrate. `D8_COMMANDS == ()`; §2 sin flujos degradados. |
-| **Deploy** | grokV2 como bot permanente | decisión de deploy (owner) | **Resuelto 2026-09-04** — `grok-bot.service` repunteado a grokV2 (`.venv/bin/grokbot`), administrado por el shell `grokbot`; `enable`+start, lingering activo, allowlist activa desde `.env` (detalle abajo). v1 decommissioned (unidad respaldada). |
+| **Deploy** | grokV2 como bot permanente | decisión de deploy (owner) | **Resuelto 2026-09-04 (histórico; superseded 2026-12-17)** — `grok-bot.service` repunteado a grokV2 (`.venv/bin/grokbot`), administrado por el shell `grokbot`; `enable`+start, lingering activo, allowlist activa desde `.env` (detalle abajo). v1 decommissioned (unidad respaldada). **Actual:** producción en contenedor `grokv2-bot` (stack `/home/ubuntu/stacks/grokv2`); `grok-bot.service` `inactive`/`disabled`; ver §4.2 y `docs/CONTENEDORES.md`. |
 | **Smoke live** | Probar con infraestructura real | follow-up (owner) | **Completado 2026-09-04** con credenciales reales de grok v1: bug del panel `/config` corregido (nota abajo) y recorrido §4.3 validado por el owner — **todo ok** (sesión 36 updates, 0 errores). Pendiente: decidir el deploy (abajo). |
 | **T1** | Mostrar el **tiempo que tarda cada generación** (hoy NO se muestra) | follow-up de producto (request del owner, uso real 2026-09-05) | **Pendiente** — añadir el elapsed time al terminal/status de generación (single, batch, video, refine, faceswap, `/s`) y al terminal de resultados. |
 | **T2** | ComfyUI por API HTTP/WS — flujos y plantillas | slice de integración (2026-09-05, `aa65651`→`e5ead0e`; **`b95dccd` flujos**, **`ca37e72` Donut Face**) | **Avance**: túnel + cliente (REST/WS) + provider HTTP + plantillas API-format self-describables, **manejo por flujos** (`b95dccd`: `/config` lista los flujos por nombre; fuera catálogo modelo/LoRA/refine). **Flujos operativos**: **Grok Style** (txt2img), **Donut Face** (`ca37e72`, krea2 + upscale + face detailer) y los ágiles **Ágil solo** / **Ágil NSFW** (`622ee5e`, krea2 turbo single-pass 896×1600, sin LoRA / con `Krea2NSFWV4`), todos **validados en vivo** (imagen real PNG). **Pendiente**: más flujos cuando haya pesos en el box — video (`wan_i2v`/`minimax_i2v`), variantes con foto/img2img (cada uno = template `_meta` + `COMFYUI_FLOWS`, contrato §5 de `AVANCE_VAST_HTTP.md`). **Refine fuera del alcance (dormido)**. Detalle: `docs/comfyui/AVANCE_VAST_HTTP.md`. |
@@ -529,7 +545,9 @@ lo codificaba como `application/octet-stream` (`.bin`) y el modelo respondía
 `Invalid image format '.bin'`. Eso se envolvía como error transitorio y el retry de imagen
 disparaba predicciones extra + HTTP 429. Fix: buffer con extensión según magic bytes
 (paridad grok `image_data.name`) y `ModelError` de predicción mapeado a
-`ProviderGenerationError` (terminal, sin retry). Aplica al reiniciar `grok-bot.service`.
+`ProviderGenerationError` (terminal, sin retry). En la etapa systemd aplicaba al
+reiniciar `grok-bot.service`; hoy el equivalente es reiniciar/desplegar el contenedor
+`grokv2-bot` (ver §4.2 y `docs/CONTENEDORES.md`).
 
 - **Flujo por defecto = `agil_solo_edit` (2026-11-18)**: `COMFYUI_FLOWS` lo pone primero
   (de ahí sale `DEFAULT_COMFYUI_MODEL`, el botón ✅ del menú y el fallback de una config
@@ -544,47 +562,79 @@ disparaba predicciones extra + HTTP 429. Fix: buffer con extensión según magic
 
 ## 4. ¿Listo para arrancar?
 
-**Código: sí.** El entrypoint `grokbot` (`main.run()`) hace polling con fail-fast claro y
-arranque verificado por 653 tests offline. Para levantarlo **en vivo** se necesita:
+**Código: sí.** El entrypoint `grokbot` (`main.run()`) hace polling con fail-fast claro;
+la suite completa vigente tiene **979 passed** al corte del 2026-12-17 en contenedor
+aislado. Para levantarlo **en vivo** se necesita:
 
 ### 1. Credenciales (fail-fast al boot)
 
-Copiar `.env.example` → `.env` y completar. **Obligatorias**: `TELEGRAM_BOT_TOKEN`,
-`REPLICATE_API_TOKEN`, `XAI_API_KEY`. **Opcionales**: `KIE_API_KEY`, `COMFYUI_HOST`/`PORT`
+Para **desarrollo local**, copia `.env.example` → `.env` y completa valores. En
+**producción**, los secretos viven en `/home/ubuntu/stacks/grokv2/secrets/` y se montan
+en `/run/secrets` (los exporta `entrypoint.sh`); no hay que copiarlos al `.env` del repo
+para el contenedor. **Obligatorias**: `TELEGRAM_BOT_TOKEN`, `REPLICATE_API_TOKEN`,
+`XAI_API_KEY`. **Opcionales**: `KIE_API_KEY`, `COMFYUI_HOST`/`PORT`
 (vacíos = provider deshabilitado; el registry degrada a `ProviderNotConfiguredError`
 user-safe). Sin obligatorias el boot sale con código 2 listando solo nombres de campo.
 
 ```bash
+# Desarrollo local (nunca junto al contenedor de producción)
 cp .env.example .env   # y completar los valores
 .venv/bin/grokbot      # arranca polling
 ```
 
-### 2. Decisiones de deploy
+### 2. Decisión de deploy actual (contenedores)
 
-**Ejecutado 2026-09-04** — grokV2 corre como bot permanente: unidad systemd
-`grok-bot.service` (user) con `WorkingDirectory=/home/ubuntu/repos/grokV2` y
-`ExecStart=.venv/bin/grokbot`, `enable` + `start` + lingering activo (arranca al boot sin
-login), administrable con el shell interactivo `grokbot` (`grokbot status|start|stop|restart|
-logs|enable|disable` o el menú). Backup de la unidad v1 en `grok-bot.service.bak-v1`.
-Referencia de decisiones:
+**Estado actual (corte 2026-12-17 16:07 UTC):** producción corre en Docker en el stack
+`/home/ubuntu/stacks/grokv2/` como el servicio `bot` / contenedor `grokv2-bot`
+(`network_mode: host` para reutilizar el túnel SSH `colab-comfy` en `127.0.0.1:8188`;
+sin puertos publicados). `data/` y `tmp/` son bind mounts en las mismas rutas absolutas
+del host, por lo que no hubo migración de datos. El servicio systemd del host
+`grok-bot.service` quedó **`inactive` y `disabled`**. Detalle completo, mounts, secretos,
+verificación, despliegue y rollback de emergencia: `docs/CONTENEDORES.md`.
 
-- **Perímetro (R9)**: el bot responde SOLO en chat privado (grupos/canales reciben deny).
-- **`ALLOWED_TELEGRAM_IDS`**: con allowlist vacía el bot queda **abierto a quien te escriba en
-  privado** (aviso en el boot). Hoy **activa** — viene del `.env` copiado de v1 (el boot lo
-  reporta `allowlist=activa`).
-- **`GROK_DATA_DIR`**: no seteado → default `./data` relativo al `WorkingDirectory` del unit
-  (`/home/ubuntu/repos/grokV2/data`, el mismo data dir validado en el smoke). Sin necesidad de
-  variable.
+- **Nunca** ejecutes el contenedor y el servicio systemd/host a la vez (doble polling
+  `409`; doble sesión de Colab `429`). No reactives `grok-bot.service` salvo rollback de
+  emergencia documentado y con aprobación explícita.
+- Operación de lectura: `/home/ubuntu/stacks/scripts/stackctl ps grokv2`,
+  `stackctl health grokv2`, `stackctl logs grokv2 bot`. Mutaciones (reiniciar, levantar,
+  detener, desplegar) requieren aprobación explícita; prohibido `down`, `down -v`,
+  `docker volume rm`, `docker rm -f` y `prune`.
+- Despliegue versionado: `/home/ubuntu/stacks/scripts/deploy.sh grokv2 [--tag <version>] [--skip-build] [--dry-run]`
+  (con aprobación; sin PostgreSQL omite backup previo; tag `YYYYMMDD-<shortsha>` por
+  defecto; healthcheck, smoke y rollback automático a `.last_successful_tag`). Un `push`
+  a `master` dispara auto-deploy vía webhook de GitHub → Komodo → `autodeploy.sh grokv2`
+  → `deploy.sh grokv2`; si hay cambios locales sin commit en archivos versionados,
+  autodeploy aborta y avisa por Telegram. Cada cambio se commitea y se pushea a
+  `master`; deja el repo limpio antes de empujar.
+- El healthcheck solo comprueba que el proceso `grokbot` siga vivo; no verifica
+  Telegram. La verificación funcional es el log `grokbot listo ... Modo: polling` y una
+  interacción real en Telegram.
+- **`ALLOWED_TELEGRAM_IDS`**: con allowlist vacía el bot queda abierto a quien te escriba
+  en privado (aviso en el boot); la operación real depende de la configuración no
+  sensible del stack y de los secretos montados en `/run/secrets`.
+- **`GROK_DATA_DIR`**: el stack define `GROK_DATA_DIR=/home/ubuntu/repos/grokV2/data`
+  (misma ruta que el bind mount). En desarrollo local, el default sigue siendo `./data`
+  relativo al cwd.
 - Sin webhook (D9): solo polling. Sin límites de uso (por decisión): sin tope de procesos
   activos ni cuota horaria.
 
-### 3. Smoke live — EJECUTADO y validado (2026-09-04)
+**Histórico (2026-09-04 a 2026-12-16/17) — deploy systemd:** grokV2 corrió como bot
+permanente con la unidad systemd de usuario `grok-bot.service`
+(`WorkingDirectory=/home/ubuntu/repos/grokV2`, `ExecStart=.venv/bin/grokbot`,
+`enable` + `start` + lingering activo, administrable con el shell interactivo `grokbot`
+con `grokbot status|start|stop|restart|logs|enable|disable` o el menú). Backup de la
+unidad v1 en `grok-bot.service.bak-v1`. Esa etapa quedó **superseded** por el corte a
+contenedores del 2026-12-17; las referencias dentro del historial de §2/§3/§5 describen
+ese periodo.
+
+### 3. Smoke live — EJECUTADO y validado (2026-09-04, registro histórico)
 
 Los tests son **0-red por política**: ningún endpoint real ni el envío real a Telegram se
 tocó en la suite. El smoke con infraestructura REAL sí se hizo (credenciales de grok v1
 copiadas a `.env`, servicio v1 detenido → sin conflicto de polling) y el owner **validó todo
 el recorrido: todo ok** (36 updates manejados, 0 errores). Lo que se usó, pieza por pieza
-(queda como registro del recorrido validado):
+(queda como registro histórico del recorrido validado con systemd; no repitas
+`.venv/bin/grokbot` en producción porque el bot corre en contenedor):
 
 **a) Credenciales / entorno (las mismas que ya usa el bot en `.env`):**
 1. `TELEGRAM_BOT_TOKEN` — token real del bot (BotFather). **Mueve el bot real al arrancar.**
