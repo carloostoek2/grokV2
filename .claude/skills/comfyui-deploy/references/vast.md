@@ -2,7 +2,8 @@
 
 > **Estado:** Vast es la receta de respaldo. El runtime diario del bot es Google Colab
 > (ver `references/colab.md`). Las coordenadas de una instancia Vast —IP, puerto SSH, GPU,
-> driver, disco— **rotan al recrearla** y viven en `.env`, nunca en documentación.
+> driver, disco— **rotan al recrearla** y viven en el `env_file` del contenedor
+> (`/home/ubuntu/stacks/grokv2/app.env`), nunca en documentación.
 >
 > Esta guía conserva las tres vías: provisión rápida sobre una imagen de ComfyUI,
 > reconstrucción completa desde el repo e **instalación desde cero** en una imagen limpia.
@@ -211,10 +212,13 @@ Pasos:
    El último comando debe imprimir `"krea2"`: si no, la imagen trae un ComfyUI sin soporte
    Krea2 y hay que actualizarlo o recrear la instancia.
 
-7. **Túnel + bot**: `.env` según §5, `COMFYUI_PERFIL=<PERFIL>`, `grokbot restart`.
-   Verificar `curl -s http://127.0.0.1:18188/system_stats` desde la máquina del bot.
-8. **Prueba real**: prompt de texto con `agil_solo`. Cierre de fase: llega la imagen y el
-   journal dice `Loaded ComfyUI workflow agil_solo from remote`.
+7. **Túnel + bot**: fijar §5 y `COMFYUI_PERFIL=<PERFIL>` en
+   `/home/ubuntu/stacks/grokv2/app.env` (sin volcar el archivo); recrear el contenedor con
+   `stackctl up grokv2 bot --yes` (con aprobación). Verificar
+   `curl -s http://127.0.0.1:18188/system_stats` desde la máquina del bot.
+8. **Prueba real**: prompt de texto con `agil_solo`. Cierre de fase: llega la imagen y los
+   logs del bot (`stackctl logs grokv2 bot`) dicen
+   `Loaded ComfyUI workflow agil_solo from remote`.
 
 ### 0.5 Fase 2 — Resto en segundo plano
 
@@ -406,7 +410,9 @@ Lee `COMFYUI_HOST` y `COMFYUI_PORT` de `.env` si no se pasan por parámetro.
    `Qwen-Rapid-AIO-NSFW-v23`, `Qwen-Image-Edit-2511-Lightning-4steps`, `Krea2NSFWV4`.
    Si se re-descarga alguno, anotar la URL en el manifiesto y en `INVENTARIO_BOX_VAST.md` §5.
 3. **Secretos**: `CIVITAI_TOKEN` (Civitai da 401 sin él) y `HF_TOKEN` (solo repos gated).
-4. **Reiniciar el bot**: vive en la máquina del repo, no en el box → `grokbot restart`.
+4. **Aplicar el cambio al bot**: vive en su máquina (contenedor `grokv2-bot`), no en el box
+   → `app.env` + `stackctl up grokv2 bot --yes` (recrea); si cambió código/templates,
+   `deploy.sh grokv2` (con aprobación).
 5. **La decisión de flujos**: el script despliega lo que haya en `templates/`; no decide qué
    flujos quedan habilitados ni con qué parámetros.
 
@@ -441,8 +447,8 @@ Si falta ComfyUI o el venv → **fase 0.7** antes de seguir.
 
 6. **Fase 1 — mínimo viable** (§0.4): `provision_vast.sh` sin `--download` (omitir en
    instalación limpia), los 3 pesos de `agil_solo`, el flujo `agil_solo.json`, túnel,
-   `.env`, `grokbot restart` y **una generación real**. Sin este cierre no se pasa a la
-   fase 2.
+   `app.env` + `stackctl up grokv2 bot --yes` y **una generación real**. Sin este cierre no
+   se pasa a la fase 2.
 7. **Fase 2 — resto en segundo plano** (§0.5): `descargar_local.py --perfil <PERFIL>
    --perfiles ...` con `nohup`, seguimiento por `/root/descarga.log` y reinicio de ComfyUI
    al terminar.
@@ -455,7 +461,8 @@ Si falta ComfyUI o el venv → **fase 0.7** antes de seguir.
 
 El bot abre un túnel local-forward y habla con `127.0.0.1:18188` dentro del box.
 
-`.env` del bot:
+`/home/ubuntu/stacks/grokv2/app.env` del contenedor `grokv2-bot` (config no sensible; no
+volcarlo):
 
 ```dotenv
 COMFYUI_HOST=<HOST_O_IP>
@@ -477,13 +484,16 @@ ssh -p <PUERTO_SSH> -N \
   root@<HOST_O_IP>
 ```
 
-Después de cambiar `.env`:
+Después de cambiar `app.env` (aprobación explícita del usuario):
 
 ```bash
-grokbot restart
-grokbot status
-grokbot logs
+/home/ubuntu/stacks/scripts/stackctl up grokv2 bot --yes    # recrea y relee env_file
+/home/ubuntu/stacks/scripts/stackctl ps grokv2
+/home/ubuntu/stacks/scripts/stackctl logs grokv2 bot
 ```
+
+`stackctl restart` no relee `app.env`; el contenedor corre con `network_mode: host` y
+reutiliza el túnel local en modo directo si el puerto ya está abierto.
 
 Notas:
 
@@ -561,7 +571,7 @@ PY
    `source /venv/main/bin/activate`.
 3. **Los workflows se llaman por `_meta.id`**, no por el nombre del template. Si no coincide,
    el bot registra `SSH fetch workflow ... rc=1` y **cae a embed sin fallar**; parece
-   funcionar y en realidad ignora el box. El journal sano dice
+   funcionar y en realidad ignora el box. El log sano (`stackctl logs grokv2 bot`) dice
    `Loaded ComfyUI workflow <id> from remote`.
 4. **`_meta` nunca se envía a ComfyUI**: `resolver.py` lo separa antes de encolar. Enviarlo
    crudo da `missing_node_type: Node 'ID #_meta' has no class_type`.
@@ -575,7 +585,9 @@ PY
 7. **`/object_info/<nodo>` devuelve 200 con `{}`** para un nodo inexistente. Comparar contra
    el listado completo, no contra el status HTTP.
 8. **Secretos**: viajan en archivo 0600, nunca en `argv` ni en la salida de la terminal.
-9. **Coordenadas**: IP, puerto, GPU y driver cambian al recrear la instancia. Solo `.env`.
+9. **Coordenadas**: IP, puerto, GPU y driver cambian al recrear la instancia. Solo en la
+   config del bot (`/home/ubuntu/stacks/grokv2/app.env`) o en `instancia_actual.txt`, nunca
+   en documentación.
 10. **`sitecustomize.py`**: si el Python del box no trae `os.memfd_create`, ComfyUI 0.43+
     falla al streamear safetensors. El shim debe quedar en el `site-packages` del venv.
 11. **No lanzar `--download` de entrada.** Sin la fase 0 no se sabe si el disco alcanza

@@ -2,7 +2,7 @@
 name: comfyui-deploy
 description: "Use when el usuario pida desplegar, arrancar, apagar, reparar o diagnosticar ComfyUI para grokbot en Google Colab o en una instancia vast.ai, o cuando pregunte cómo se preparan los pesos, qué scripts se usan, cómo se conecta el bot con la GPU, o por qué el bot no genera. Cubre el registro de la instancia de la sesión (dirección SSH que el usuario envía una sola vez, especificaciones y accesos en un archivo plano local), el reconocimiento previo de la máquina (GPU, disco, velocidad), la elección de perfil, la instalación de ComfyUI desde cero en una imagen Vast limpia (sistema, torch, ComfyUI, nodos y supervisor), el arranque mínimo con agil_solo y el resto en segundo plano, fases CPU→GPU, perfiles a100/l4/t4, túneles SSH y verificación."
 metadata:
-  version: "1.4.0"
+  version: "1.6.0"
   source: repo-docs-and-deploy-scripts
 ---
 
@@ -17,7 +17,11 @@ cómo verificar** que el bot puede generar. No sustituye a las otras dos skills 
 | `comfyui-hyperrealism-krea2` | Diseñar/optimizar un **workflow** (modelo, sampler, pasos, LoRA) |
 | **`comfyui-deploy`** (esta) | **Llevar ComfyUI a una GPU y conectarlo con el bot** |
 
-> **Alcance de esta versión (1.5.0).** Antes de desplegar se **registra la instancia**
+> **Alcance de esta versión (1.6.0).** El bot corre en **Docker**, no en systemd: contenedor
+> `grokv2-bot` del stack `/home/ubuntu/stacks/grokv2`, gestionado con `stackctl`/`deploy.sh`
+> (§6, `references/bot-connection.md`). El servicio `grok-bot.service` y el wrapper `grokbot`
+> están retirados (`inactive`/`disabled`) y no son fuente de verdad del estado del bot.
+> Antes de desplegar se **registra la instancia**
 > (§0): la dirección SSH que el usuario envía una sola vez y las especificaciones quedan en
 > un archivo plano local, y las sesiones siguientes lo reutilizan sin volver a pedir acceso.
 > El despliegue **Vast** sigue siendo por fases obligatorias:
@@ -51,7 +55,8 @@ Secuencia:
    preguntar. **Distinto** → es una instancia nueva: avisa en una línea, pasa la anterior
    a `[historial]` y reescribe.
 3. **Sin dirección y sin archivo** → pide el acceso **una sola vez**. No inventes
-   coordenadas ni asumas las de `.env`.
+   coordenadas ni asumas las de la configuración del bot (`/home/ubuntu/stacks/grokv2/app.env`
+   ni el `.env` del repo).
 4. **Mide y guarda** en una sola conexión: GPU/VRAM/driver, RAM, CPU, SO, disco y tipo de
    montaje, si la base es `con-comfyui` o `limpia`, puerto/versión de ComfyUI y MB/s contra
    HF. En Colab **no abras un segundo `colab ssh`**: usa el alias y el túnel vivos
@@ -64,13 +69,18 @@ Secuencia:
 Los números de §5.1–§5.2 (GPU, VRAM, disco, MB/s, base limpia) se anotan **en este mismo
 archivo**, no solo en la conversación: una sesión posterior los recupera sin volver a medir.
 
-## 1. Los tres lugares que hay que distinguir
+## 1. Los cuatro lugares que hay que distinguir
 
 | Lugar | Ruta | Qué vive ahí | ¿Se commitea? |
 |---|---|---|---|
-| **Repo del bot** | `/home/ubuntu/repos/grokV2` | Código del bot, `templates/` de flujos, `profiles/` de pesos, docs, `scripts/provision_vast_box.sh` | Sí |
+| **Repo del bot** | `/home/ubuntu/repos/grokV2` | Código del bot, `templates/` de flujos, `profiles/` de pesos, docs, `scripts/provision_vast_box.sh`. El código y los templates se **hornean en la imagen Docker** al desplegar | Sí |
+| **Stack Docker del bot** | `/home/ubuntu/stacks/grokv2` | `compose.yaml` (proyecto `grokv2`, servicio `bot`, contenedor `grokv2-bot`, `network_mode: host`), `app.env` (config `COMFYUI_*` del contenedor), `secrets/`, `Dockerfile`, `entrypoint.sh` | No (config del host) |
 | **Repo de despliegue** | `/home/ubuntu/comfy-colab` | Lanzador de Colab, cuaderno, descargadores, proxy, tokens, provisión Vast | Sí (salvo `secrets.env`, `sessions.json`, logs) |
 | **Runtime ComfyUI** | VM de Colab o instancia Vast | ComfyUI, modelos, custom nodes, salidas | No |
+
+El bot **no** ejecuta el servicio systemd `grok-bot.service` (quedó `inactive`/`disabled` en
+el corte del 2026-12-17): corre en el contenedor `grokv2-bot`. Solo `data/` y `tmp/` son bind
+mounts; el resto del código vive dentro de la imagen. Operación en §6.
 
 El usuario suele decir «la carpeta `colab-comfy`». La carpeta es **`/home/ubuntu/comfy-colab`**;
 `colab-comfy` es el **comando** (symlink a `arrancar_comfy.sh`) y el **alias SSH** de
@@ -99,6 +109,22 @@ docs/comfyui/
 ├── PERFILES_GPU.md           # a100/l4/t4 y qué baja cada uno
 └── REMOTE_API_WORKFLOWS.md   # modo remote (SSH-cat al box)
 ```
+
+### Stack Docker del bot (`/home/ubuntu/stacks/grokv2`)
+
+```
+compose.yaml                 # proyecto `grokv2`, servicio `bot`, contenedor `grokv2-bot`
+                             # network_mode: host → reutiliza el túnel 127.0.0.1:8188
+app.env                      # config NO sensible del contenedor (COMFYUI_*, GROK_DATA_DIR…)
+                             # 0600; no leer ni imprimir su contenido
+secrets/                     # telegram_bot_token, replicate_api_token, xai_api_key, kie_api_key
+entrypoint.sh                # exporta /run/secrets a variables y hace exec
+Dockerfile                   # imagen grokv2-bot:<tag>; copia src/ del repo (código NO es bind mount)
+```
+
+Operación (solo lectura): `/home/ubuntu/stacks/scripts/stackctl ps|health|logs grokv2`.
+Despliegue de código: `/home/ubuntu/stacks/scripts/deploy.sh grokv2`. Detalle:
+`docs/CONTENEDORES.md` del repo.
 
 ### Repo de despliegue (`/home/ubuntu/comfy-colab`)
 
@@ -488,11 +514,14 @@ hasta que esto pase.
    $SSH 'curl -s http://127.0.0.1:18188/object_info/CLIPLoader | grep -o "\"krea2\""' # debe salir "krea2"
    ```
 
-7. **Túnel y bot**: `.env` con las coordenadas (§6) y `COMFYUI_PERFIL=<PERFIL>` fijado
-   durante la fase 1; luego `grokbot restart` y comprobar
-   `curl -s http://127.0.0.1:18188/system_stats`.
+7. **Túnel y bot**: fijar las coordenadas (§6) y `COMFYUI_PERFIL=<PERFIL>` en
+   `/home/ubuntu/stacks/grokv2/app.env` (config del contenedor, no el `.env` del repo), sin
+   volcar el archivo; recrear el contenedor para que relea el `env_file`:
+   `/home/ubuntu/stacks/scripts/stackctl up grokv2 bot --yes` (con aprobación del usuario).
+   Comprobar `curl -s http://127.0.0.1:18188/system_stats` desde la máquina del bot.
 8. **Prueba real**: un prompt de texto con `agil_solo` desde Telegram. La fase 1 se
-   cierra solo si la imagen llega y el journal dice
+   cierra solo si la imagen llega y los logs del bot
+   (`/home/ubuntu/stacks/scripts/stackctl logs grokv2 bot`) dicen
    `Loaded ComfyUI workflow agil_solo from remote`.
 
 Si algo falla, se arregla **antes** de la fase 2; la descarga completa no se lanza "por
@@ -579,7 +608,35 @@ Telegram → use case → registry → ComfyUIProvider
 | `COMFYUI_WORKFLOW_CACHE_TTL` | `45` | `45` |
 | `COMFYUI_PERFIL` | `auto` | `auto` |
 
-Después de cambiar `.env`, código o un `_meta`: **`grokbot restart`**. El bot no recarga solo.
+**El bot corre en Docker, no en systemd.** El servicio de usuario `grok-bot.service` y el
+wrapper `grokbot` están retirados (`inactive`/`disabled`): `grokbot status` puede decir
+«detenido» con el bot real vivo. La configuración del contenedor está en
+`/home/ubuntu/stacks/grokv2/app.env` (**no** en el `.env` del repo, que queda para scripts del
+host como el puente de alertas); `app.env` y `secrets/` no se imprimen ni se citan. El bot no
+recarga solo:
+
+| Qué cambió | Dónde vive | Cómo se aplica (mutación: aprobación explícita) |
+|---|---|---|
+| `COMFYUI_*` / `COMFYUI_PERFIL` | `/home/ubuntu/stacks/grokv2/app.env` | `stackctl up grokv2 bot --yes` (recrea y relee `env_file`; `restart` no lo relee) |
+| Código, `templates/` (`embed`), `profiles/` | imagen `grokv2-bot` | `deploy.sh grokv2` (reconstruye y redespliega) |
+| Flujo en `remote` | `<workflows_dir>/<id>.json` en el box | copiar al box; esperar TTL (45 s) |
+| Solo reiniciar el proceso (misma imagen y env) | — | `stackctl restart grokv2 bot --yes` |
+
+```bash
+STACKCTL=/home/ubuntu/stacks/scripts/stackctl
+$STACKCTL ps grokv2          # contenedor Up (healthy)
+$STACKCTL health grokv2
+$STACKCTL logs grokv2 bot    # logs del bot (sustituye al journal)
+```
+
+Cosas que distinguir:
+
+- `stackctl restart` no recarga código ni `app.env`; `stackctl up -d` sí recrea al cambiar
+  `env_file`; el código/templates nuevos solo entran con `deploy.sh grokv2`.
+- Prohibido `docker compose down`, `down -v`, `docker rm -f` o `prune`.
+- El contenedor usa `network_mode: host` para ver el túnel compartido `127.0.0.1:8188` que
+  abre `colab-comfy` y reutilizarlo en **modo directo**. Si el túnel compartido está caído,
+  el bot intentará abrir su propio `colab ssh` y puede chocar con HTTP 429 (§8).
 
 - En Colab, el alias `colab-comfy` usa `~/.ssh/config` y `colab_ssh_proxy.sh`; el token
   del runtime caduca a la hora y se refresca con `refresh_runtime_token.py`.
@@ -606,9 +663,12 @@ ssh -p <SSH_PORT> root@<HOST> '/venv/main/bin/python -c \
   "import torch; print(torch.__version__, torch.cuda.is_available())"; \
   test -f /workspace/ComfyUI/main.py && echo ComfyUI OK'
 
-# Bot (en la máquina del repo)
-grokbot status
-grokbot logs
+# Bot (contenedor Docker grokv2-bot; red del host → mismo loopback)
+/home/ubuntu/stacks/scripts/stackctl ps grokv2
+/home/ubuntu/stacks/scripts/stackctl health grokv2
+/home/ubuntu/stacks/scripts/stackctl logs grokv2 bot   # buscar "grokbot listo ... Modo: polling"
+# el contenedor alcanza el túnel compartido (misma red del host):
+curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:8188/system_stats   # 200
 .venv/bin/pytest -q          # suite completa, no solo el módulo tocado
 ```
 
@@ -616,7 +676,7 @@ Una generación real vale más que un `200`: manda un prompt de texto y, si el f
 edición, una foto con caption.
 
 **Puerta de la fase 1 (Vast):** no se considera desplegado hasta que una generación real
-con `agil_solo` llega a Telegram y el journal del bot registra
+con `agil_solo` llega a Telegram y los logs del bot (`stackctl logs grokv2 bot`) registran
 `Loaded ComfyUI workflow agil_solo from remote`. Un `200` en `/system_stats` solo prueba
 que ComfyUI está vivo, no que el bot puede generar.
 
@@ -625,11 +685,13 @@ que ComfyUI está vivo, no que el bot puede generar.
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
 | `Endpoint not found (HTTP 404)` / `Session not found` | Token del runtime Colab caducado o sesión desregistrada | `refresh_runtime_token.py --config ... --session comfy --recover`; reconectar con `colab-comfy tunnel` |
-| El bot dice «ComfyUI no está disponible» | `COMFYUI_HOST` vacío o túnel caído | Revisar `.env`, `colab-comfy status`, `ss -tulpn \| grep 8188` |
+| `Already-active SSH session (HTTP 429): another colab ssh is connected to this runtime` (en el bot o en `colab-comfy tunnel`) | El túnel anterior murió (p. ej. `Broken pipe`) y dejó un `sshd: root@notty` colgado en la VM; ocupa el único cupo SSH del runtime y el túnel compartido en `8188` está caído | No abrir otro `colab ssh`: entrar por `colab exec` (kernel) y matar el `sshd: root@notty` huérfano (`ps -eo pid,etime,args \| grep sshd`; `kill <PID>`), luego `colab-comfy tunnel` y verificar `curl http://127.0.0.1:8188/system_stats` = 200. El bot reutiliza `8188` en modo directo sin reiniciarse |
+| El bot dice «ComfyUI no está disponible» | `COMFYUI_HOST` vacío o túnel caído | Revisar `COMFYUI_*` en `/home/ubuntu/stacks/grokv2/app.env` (sin volcar el archivo), `colab-comfy status`, `ss -tulpn \| grep 8188` |
 | ComfyUI no responde tras arrancar | Arranque en frío (7–10 min desde Drive) | `colab-comfy logs`; esperar; no abrir otra sesión |
 | `PREPARACION_INCOMPLETA=n` | Faltan pesos o tokens | Revisar `preparacion.log`, `secrets.env`; **no** abrir GPU a ciegas |
 | El perfil no coincide | Colab entregó otra tarjeta | `COMFYUI_PERFIL=auto`; el cuaderno escribe `.perfil_activo` con la GPU real |
-| Cambié un flujo y el bot usa el viejo | `embed`: no se reinició el bot; `remote`: no se desplegó al box | `grokbot restart`; en Vast copiar `<id>.json` por `_meta.id` y esperar TTL |
+| Cambié un flujo y el bot usa el viejo | `embed`: el template viaja en la imagen y no se redesplegó; `remote`: no se desplegó al box | `embed`: `deploy.sh grokv2` (no basta `restart`); `remote`: copiar `<id>.json` por `_meta.id` al box y esperar TTL |
+| `grokbot status` dice «detenido» pero el bot responde | El wrapper/systemd está retirado; el bot real es el contenedor | Usar `stackctl ps grokv2`, `stackctl health grokv2`, `stackctl logs grokv2 bot` |
 | En Vast `python: not found` | SSH no interactivo no activa el venv | Usar `/venv/main/bin/python` |
 | Falta `/workspace/ComfyUI/main.py` o `/venv/main`; `provision_vast.sh` aborta | Imagen Vast limpia, sin ComfyUI | **No recrear**: instalar con la fase 0.7 (`references/vast-clean-install.md`) |
 | `torch` no importa / `CUDA error: no kernel image` | Wheel CUDA más nueva que el driver | Driver ≥ 580.65 para `cu130`; si no, `cu128` (fase 0.7) |
@@ -637,7 +699,7 @@ que ComfyUI está vivo, no que el bot puede generar.
 | ComfyUI avisa de nodos faltantes y ofrece «Install all» | El flujo usa clases no instaladas | Pulsar **Install all** (Manager pip, §5.3.2); luego reiniciar y comprobar `object_info/<Clase>` = 200 |
 | Un custom node nuevo no carga | ComfyUI no se reinició | `supervisorctl restart comfyui` |
 | El auto-off corta una generación | Límite de 2 h | `colab-comfy ampliar 1h` (no reinicia nada) |
-| Workflow remoto «funciona» pero ignora el box | El archivo no se llama por `_meta.id`; cayó a embed sin fallar | Renombrar a `<id>.json`; el journal sano dice `Loaded ... from remote` |
+| Workflow remoto «funciona» pero ignora el box | El archivo no se llama por `_meta.id`; cayó a embed sin fallar | Renombrar a `<id>.json`; los logs sanos (`stackctl logs grokv2 bot`) dicen `Loaded ... from remote` |
 | Manager: «A security error has occurred. Please check the terminal logs» al instalar | Manager nace con `allow_git_url_install = False` (y `allow_pip_install = False`) | §5.3.1: parar, poner ambos en `True`, arrancar; el `POST` de prueba debe dar `400` (3.x) o `405` (4.x), nunca `403`/`404` |
 | El flag del Manager «no hace efecto» tras editarlo | Los flags se leen **solo al arrancar** y `config.ini` nace en el primer arranque | Editar con ComfyUI **parado** y volver a arrancarlo; comprobar la ruta `user/__manager/config.ini` |
 
@@ -646,16 +708,26 @@ que ComfyUI está vivo, no que el bot puede generar.
 1. **Nunca** imprimir, commitear ni pegar `secrets.env`, `sessions.json`, tokens, IPs o
    puertos SSH en docs/commits. Las coordenadas de Vast rotan al recrear la instancia. La
    **única excepción** es `/home/ubuntu/comfy-colab/instancia_actual.txt`: registro local,
-   `0600`, gitignored, nunca versionado ni citado en la conversación.
+   `0600`, gitignored, nunca versionado ni citado en la conversación. Tampoco se leen, imprimen
+   ni citan completos `/home/ubuntu/stacks/grokv2/app.env`, su `.env` ni `secrets/`: editar o
+   consultar solo las claves necesarias.
 2. **No** editar a mano `Untitled0.ipynb` ni `preparar_modelos.py`: son generados por
    `actualizar_cuaderno.py` desde `profiles/` del repo. Editar el generador o el perfil.
 3. **No** abrir un segundo `colab ssh` con una sesión viva: puede dar 429 y tumbar la
-   sesión. El bot solo usa el túnel ya abierto.
+   sesión. El bot (`grokv2-bot`, red del host) solo usa el túnel compartido ya abierto en
+   `127.0.0.1:8188` (modo directo). Si ese túnel está caído, el bot intenta abrir el suyo y
+   choca con el 429; primero restaurar el túnel compartido (§8).
 4. **No** leer ni tocar `data/` ni `tmp/` del bot sin que el usuario lo pida (regla dura 2
    de `AGENTS.md`).
 5. **No** purgar paquetes `nvidia-*` en Vast: cu12/cu13 comparten rutas y se rompe torch.
    Si se toca, reinstalar el set cu13 y verificar `ldd ... | grep -c "not found"` = 0.
-6. **Reiniciar el bot** (`grokbot restart`) tras cambiar código, `.env`, perfiles o flujos.
+6. **El bot es el contenedor Docker `grokv2-bot`** (stack `/home/ubuntu/stacks/grokv2`),
+   no `grok-bot.service` ni el wrapper `grokbot` (retirados). Aplicar cambios con la vía
+   correcta y **aprobación explícita del usuario** (es producción): `app.env` →
+   `stackctl up grokv2 bot --yes`; código/templates `embed`/perfiles → `deploy.sh grokv2`;
+   reinicio simple → `stackctl restart grokv2 bot --yes`. Nunca `docker compose down` ni
+   `prune`, y nunca levantar el servicio systemd junto al contenedor (doble polling 409 /
+   doble sesión Colab 429).
 7. Un cambio de flujo va por `comfy-add-flow`; uno de calidad, por
    `comfyui-hyperrealism-krea2`. Esta skill no redefine grafos.
 8. **Vast por fases**: prohibido lanzar `--download` o una descarga completa antes de
@@ -690,11 +762,12 @@ que ComfyUI está vivo, no que el bot puede generar.
 
 - `references/colab.md` — despliegue Colab completo (fases, cuaderno, perfiles, rutas).
 - `references/instancia.md` — registro local de la instancia: formato, sondas, rotación y
-  consistencia con la `.env` del bot.
+  consistencia con la config del bot (`/home/ubuntu/stacks/grokv2/app.env`).
 - `references/vast.md` — despliegue Vast por fases, provisión rápida y reconstrucción completa.
 - `references/vast-clean-install.md` — instalación de ComfyUI desde cero en una imagen Vast
   limpia: sistema, venv, torch, ComfyUI, nodos, supervisor y verificación.
 - `references/bot-connection.md` — túnel, variables, `embed` vs `remote`, perfiles y errores.
-- Docs del repo: `docs/comfyui/INVENTARIO_BOX_COLAB.md`,
+- Docs del repo: `docs/CONTENEDORES.md` (operación del bot en Docker: stack, secretos,
+  `stackctl`, despliegue y rollback), `docs/comfyui/INVENTARIO_BOX_COLAB.md`,
   `docs/comfyui/INVENTARIO_BOX_VAST.md`, `docs/comfyui/AVANCE_VAST_HTTP.md`,
   `docs/comfyui/PERFILES_GPU.md`.
