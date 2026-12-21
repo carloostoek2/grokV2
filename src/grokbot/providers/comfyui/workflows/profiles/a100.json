@@ -203,6 +203,18 @@
    "url": "https://huggingface.co/lightx2v/Qwen-Image-2512-Lightning/resolve/main/Qwen-Image-2512-Lightning-4steps-V1.0-bf16.safetensors",
    "auth": "none",
    "min_size": 800000000
+  },
+  {
+   "path": "loras/Qwen-Image/lenovo.safetensors",
+   "url": "https://huggingface.co/hfmaster/models-moved/resolve/cab6dcee2fbb05e190dbb8f536fbdaa489031a14/qwen-image/loras/lenovo.safetensors",
+   "auth": "none",
+   "min_size": 47000000
+  },
+  {
+   "path": "loras/qwen-2512-nsfw-lora.safetensors",
+   "url": "https://huggingface.co/hfmaster/models-moved/resolve/03de07890fa017530ea66abd2afbf8d744d608c9/qwen/qwen-2512-nsfw-lora.safetensors",
+   "auth": "none",
+   "min_size": 610000000
   }
  ],
  "symlinks": [
