@@ -57,7 +57,7 @@
  "7": {
   "class_type": "ResolutionSelector",
   "inputs": {
-   "aspect_ratio": "2:3 (Portrait Photo)",
+   "aspect_ratio": "9:16 (Portrait Widescreen)",
    "megapixels": 2.0,
    "multiple": 8
   }
@@ -148,6 +148,6 @@
   ],
   "supports_source": false,
   "timeout": 900,
-  "source": "Qwen-Image-2512 fp8_e4m3fn (UNETLoader) + Qwen-Image-2512-Lightning-4steps-V1.0-bf16 fija (LoraLoaderModelOnly strength 1.0) + Qwen2.5-VL-7B fp8 como text encoder, solo texto->imagen. Turbo: 4 pasos, cfg 1.0, euler/simple, ModelSamplingAuraFlow shift 3.1, ResolutionSelector 2 MP. La LoRA turbo es de lightx2v y va montada fija en la plantilla (no se elige desde el stack); encima se pueden apilar LoRAs de usuario (el provider las inyecta antes del sampler)."
+  "source": "Qwen-Image-2512 fp8_e4m3fn (UNETLoader) + Qwen-Image-2512-Lightning-4steps-V1.0-bf16 fija (LoraLoaderModelOnly strength 1.0) + Qwen2.5-VL-7B fp8 como text encoder, solo texto->imagen. Turbo: 4 pasos, cfg 1.0, euler/simple, ModelSamplingAuraFlow shift 3.1, ResolutionSelector 9:16 a 2 MP (1088x1928). La LoRA turbo es de lightx2v y va montada fija en la plantilla (no se elige desde el stack); encima se pueden apilar LoRAs de usuario (el provider las inyecta antes del sampler)."
  }
 }
