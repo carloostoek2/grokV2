@@ -59,10 +59,10 @@
    "min_size": 40000000000
   },
   {
-   "path": "text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
-   "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+   "path": "text_encoders/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+   "url": "https://huggingface.co/martossien/qwen_2.5_vl_7b_uncensored_comfy_ready/resolve/main/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
    "auth": "none",
-   "min_size": 8000000000
+   "min_size": 16000000000
   },
   {
    "path": "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
@@ -185,8 +185,8 @@
    "../text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
   ],
   [
-   "clip/qwen_2.5_vl_7b_fp8_scaled.safetensors",
-   "../text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors"
+   "clip/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+   "../text_encoders/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors"
   ],
   [
    "unet/krea2_turbo_fp8_scaled.safetensors",
