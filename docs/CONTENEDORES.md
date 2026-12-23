@@ -173,7 +173,7 @@ Un `push` a la rama `master` dispara:
 4. Hace `git fetch` + `git merge --ff-only` (nunca `reset --hard` ni `force`) y omite el build duplicado si el `HEAD` ya fue desplegado por la misma corrida.
 5. Ejecuta `/home/ubuntu/stacks/scripts/deploy.sh grokv2` y envía el resultado por Telegram.
 
-Por eso, **cualquier `push` a `master` despliega en producción** (y el webhook es la vía normal de despliegue). Cada cambio se commitea y se pushea a `master`; deja el repo limpio antes de empujar. Para pausar el auto-deploy de `grokv2`, se edita `ENABLED_STACKS` en `/home/ubuntu/stacks/scripts/autodeploy.conf`.
+Por eso, **cualquier `push` a `master` despliega en producción** (y el webhook es la vía normal de despliegue). Los cambios entran por PR a `dev` y llegan a `master` con el PR de release `dev` → `master` (ver `/home/ubuntu/stacks/FLUJO_RAMAS.md`); deja el repo limpio antes de empujar. Para pausar el auto-deploy de `grokv2`, se edita `ENABLED_STACKS` en `/home/ubuntu/stacks/scripts/autodeploy.conf`.
 
 ### Rollback de versión
 
