@@ -168,7 +168,7 @@
   },
   {
    "path": "loras/Qwen-Image/lenovo.safetensors",
-   "url": "https://huggingface.co/hfmaster/models-moved/resolve/cab6dcee2fbb05e190dbb8f536fbdaa489031a14/qwen-image/loras/lenovo.safetensors",
+   "url": "https://huggingface.co/Danrisi/Lenovo_Qwen/resolve/main/lenovo.safetensors",
    "auth": "none",
    "min_size": 47000000
   },
