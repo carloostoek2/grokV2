@@ -389,6 +389,7 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   `agil_solo_edit`. Detalle en `docs/comfyui/PERFILES_GPU.md`.
 - **MiniMax H3 (`minimax_h3_i2v`, 2026-10-04, commit directo `f6bbae3`)**: se registra en
   `COMFYUI_FLOWS` como flujo de video (también en `COMFY_VIDEO_MODELS`). Desde `737944c`
+
   quedó en `COMFYUI_MENU_HIDDEN_FLOWS`; hoy vuelve a estar visible en `/config`.
 - **Menú ágil consolidado + Ágil Solo Edit (2026-11-16)**: `grok_edit` se reemplaza por
   **`agil_solo_edit`** («Ágil Solo Edit»): mismo grafo krea2edit que corría Grok Style Edit,
@@ -444,7 +445,7 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   (Qwen), Ágil Moody, 3 `*_hq`, MiniMax H3 Video y MiniMax H3 Imagen) y **8 visibles
   en `l4`** (los mismos ágiles + MiniMax H3 Imagen), con los perfiles declarando 10
   y 9 flujos respectivamente; **2 en `t4`**. El resto son legacy/ocultos
-  (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cada
+  (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cad
   flujo y pesos instalados:
   `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
 - **MiniMax H3 Video turbo por LoRA (2026-11-28)**: `minimax_h3_i2v` se reemplaza por

@@ -35,6 +35,7 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
+
 | `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 14 |
 | `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 13 (con Rapid AIO, MiniMax H3 imagen y Qwen 2512) |
 | `t4` | T4 16 GB | fp8 13,14 GB (staged) | fp8mixed 20,53 GB | 7: los 5 Krea/Moody + `agil_edit_qwen` y `qwen2512_t2i` |
@@ -55,11 +56,13 @@ hasta ahora.
 está retirada (arquitectura SDXL/Impact antigua) y no se descargan sus pesos. Por eso el
 botón «Detalle cara» ya no aparece bajo ningún resultado.
 
+
 > **2026-11-30 — Krea en T4 pasa a fp8.** El GGUF Q4 de Krea (7,49 GB, carga completa en
 > VRAM) resultó **más lento** que el fp8 en la T4 real: con el mismo grafo, 242 s vs 190 s.
 > El dequant por capa de ComfyUI-GGUF pesa más que el ahorro de memoria; el fp8 (13,14 GB)
 > entra en modo *staged* y corre más rápido. Moody y su edición conservan el GGUF Q4_0
 > (arch `krea2`), que sigue necesitando el parche de `ComfyUI-GGUF`.
+
 
 ## Detección
 
