@@ -388,6 +388,15 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   flujo guardado no existe en esa tarjeta. `t4` solo ofrece `agil_solo` y
   `agil_solo_edit`. Detalle en `docs/comfyui/PERFILES_GPU.md`.
 - **MiniMax H3 (`minimax_h3_i2v`, 2026-10-04, commit directo `f6bbae3`)**: se registra en
+
+  `COMFYUI_FLOWS` como flujo de video (también en `COMFY_VIDEO_MODELS`). Desde `18bc56c`
+  tiene plantilla y salió de `COMFYUI_MENU_HIDDEN_FLOWS`: aparece en el teclado de
+  `/config` y solo el perfil `a100` lo incluye. `l4` y `t4` no lo ofrecen.
+- **Alcance actual**: **22 flujos registrados** en `COMFYUI_FLOWS`; el menú depende del
+  perfil de GPU: **14 visibles en `a100`** (7 base + 6 `*_hq` + MiniMax H3), **12 en una L4 de
+  24 GB** y **13 en tarjetas `l4` con 28 GB o más** (`agil_edit_nsfw`, desde `237b0fc`,
+  condicionado por `min_vram_gb`) y **4 en `t4`**; el resto son legacy/ocultos (`COMFYUI_MENU_HIDDEN_FLOWS`). Salud real de cada
+
   `COMFYUI_FLOWS` como flujo de video (también en `COMFY_VIDEO_MODELS`). Desde `737944c`
 
   quedó en `COMFYUI_MENU_HIDDEN_FLOWS`; hoy vuelve a estar visible en `/config`.
@@ -446,7 +455,8 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   en `l4`** (los mismos ágiles + MiniMax H3 Imagen), con los perfiles declarando 10
   y 9 flujos respectivamente; **2 en `t4`**. El resto son legacy/ocultos
   (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cad
-  flujo y pesos instalados:
+
+  
   `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
 - **MiniMax H3 Video turbo por LoRA (2026-11-28)**: `minimax_h3_i2v` se reemplaza por
   el grafo nuevo (i2v 9:16 @ 0.4 MP, ~6 s @24fps con audio nativo) que **ya no hornea
