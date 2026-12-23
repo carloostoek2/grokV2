@@ -405,6 +405,48 @@ async def test_comfyui_seed_button_rejects_unknown_mode():
     assert deps.sessions.get_config(_UID) == before
 
 
+async def test_comfyui_prompt_expander_toggle_persists():
+    from dataclasses import replace
+
+    from grokbot.providers.comfyui.workflows.resolver import (
+        configure_workflow_source,
+        reset_workflow_source,
+    )
+
+    configure_workflow_source(source="embed", host="", profile="a100")
+    dp, deps = await _open_config()
+    mid = _panel_id(deps)
+    cfg = deps.sessions.get_config(_UID)
+    deps.sessions.save_config(
+        _UID,
+        replace(cfg, comfyui=replace(cfg.comfyui, model="minimax_h3_image")),
+    )
+    await dp.feed_update(
+        _BOT, callback_update(callback_query("cfg:model:comfyui", message_id=mid))
+    )
+
+    await dp.feed_update(
+        _BOT, callback_update(_bot_panel_callback("cfg:comfyui:expander", mid))
+    )
+    assert deps.sessions.get_config(_UID).comfyui.prompt_expander is False
+    edit = _last_edit_text(deps)
+    assert edit["text"].startswith("Configuración actualizada ✅")
+    assert "<b>Expansor de prompt:</b> desactivado" in edit["text"]
+    assert _last_answer(deps)["text"] == (
+        "Expansor desactivado: se usará tu prompt tal cual."
+    )
+
+    # Segundo tap: vuelve a encenderse y deja de anunciar "actualizada".
+    await dp.feed_update(
+        _BOT, callback_update(_bot_panel_callback("cfg:comfyui:expander", mid))
+    )
+    assert deps.sessions.get_config(_UID).comfyui.prompt_expander is True
+    assert _last_edit_text(deps)["text"].startswith("Configuración actualizada ✅")
+    assert _last_answer(deps)["text"] == "Expansor de prompt activado."
+
+    reset_workflow_source()
+
+
 # --- ComfyUI: LoRAs extra ------------------------------------------------------
 
 async def _open_comfyui(deps=None):
@@ -428,7 +470,7 @@ async def test_comfyui_lora_open_shows_stack_and_catalog():
         _BOT, callback_update(_bot_panel_callback("cfg:lora:open", mid))
     )
     edit = _last_edit_text(deps)
-    assert "LoRAs extra de <b>Grok Style</b>" in edit["text"]
+    assert "LoRAs extra de <b>Ágil Solo Edit</b>" in edit["text"]
     assert "Sin LoRAs extra" in edit["text"]
     assert deps.lora_catalog.names == (
         "krea2/style_a.safetensors",
@@ -439,7 +481,7 @@ async def test_comfyui_lora_open_shows_stack_and_catalog():
         _BOT, callback_update(_bot_panel_callback("cfg:lora:add", mid))
     )
     edit = _last_edit_text(deps)
-    assert "LoRAs disponibles para <b>Grok Style</b>" in edit["text"]
+    assert "LoRAs disponibles para <b>Ágil Solo Edit</b>" in edit["text"]
     labels = _labels(edit)
     assert any("style_a" in label for label in labels)
     assert any("style_b" in label for label in labels)
@@ -458,7 +500,7 @@ async def test_comfyui_lora_add_adjust_and_remove():
     await dp.feed_update(
         _BOT, callback_update(_bot_panel_callback(f"cfg:lora:a:{short}", mid))
     )
-    entries = deps.sessions.get_config(_UID).comfyui.loras_for("grok_style")
+    entries = deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit")
     assert [entry.name for entry in entries] == ["style_b.safetensors"]
     assert entries[0].strength == 0.8
     assert _last_answer(deps)["text"] == (
@@ -469,14 +511,14 @@ async def test_comfyui_lora_add_adjust_and_remove():
     await dp.feed_update(
         _BOT, callback_update(_bot_panel_callback("cfg:lora:u:0", mid))
     )
-    entries = deps.sessions.get_config(_UID).comfyui.loras_for("grok_style")
+    entries = deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit")
     assert entries[0].strength == 0.9
     assert _last_answer(deps)["text"] == "Intensidad: 0.9"
 
     await dp.feed_update(
         _BOT, callback_update(_bot_panel_callback("cfg:lora:x:0", mid))
     )
-    assert deps.sessions.get_config(_UID).comfyui.loras_for("grok_style") == ()
+    assert deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit") == ()
     assert _last_answer(deps)["text"] == "LoRA extra quitado."
 
 
@@ -504,7 +546,7 @@ async def test_comfyui_lora_search_filters_and_adds():
     )
     assert [
         entry.name
-        for entry in deps.sessions.get_config(_UID).comfyui.loras_for("grok_style")
+        for entry in deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit")
     ] == ["style_b.safetensors"]
 
 
@@ -525,7 +567,7 @@ async def test_comfyui_lora_box_down_degrades_to_user_safe_copy():
     answer = _last_answer(deps)
     assert "No se pudo leer el catálogo de LoRAs" in answer["text"]
     assert answer["show_alert"] is True
-    assert deps.sessions.get_config(_UID).comfyui.loras_for("grok_style") == ()
+    assert deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit") == ()
 
 
 async def test_comfyui_lora_stack_is_isolated_per_flow():
@@ -542,16 +584,16 @@ async def test_comfyui_lora_stack_is_isolated_per_flow():
             _bot_panel_callback(f"cfg:lora:a:{lora_short_id('style_b.safetensors')}", mid)
         ),
     )
-    assert deps.sessions.get_config(_UID).comfyui.loras_for("grok_style")
+    assert deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit")
 
     await dp.feed_update(
         _BOT, callback_update(_bot_panel_callback("cfg:lora:back", mid))
     )
     await dp.feed_update(
-        _BOT, callback_update(_bot_panel_callback("cfg:comfyui:flow:agil_solo", mid))
+        _BOT, callback_update(_bot_panel_callback("cfg:comfyui:flow:agil_moody", mid))
     )
     await dp.feed_update(
         _BOT, callback_update(_bot_panel_callback("cfg:lora:open", mid))
     )
     assert "Sin LoRAs extra" in _last_edit_text(deps)["text"]
-    assert deps.sessions.get_config(_UID).comfyui.loras_for("grok_style")
+    assert deps.sessions.get_config(_UID).comfyui.loras_for("agil_solo_edit")

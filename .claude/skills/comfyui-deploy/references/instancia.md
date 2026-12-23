@@ -16,8 +16,9 @@ A partir de ahí:
 - si se cambia de instancia, basta con enviar la nueva dirección: el archivo se reescribe y
   la anterior pasa al historial.
 
-El archivo **no sustituye** a la `.env` del bot ni a los inventarios de
-`docs/comfyui/`: es estado local de la sesión de despliegue.
+El archivo **no sustituye** a la configuración del bot (`/home/ubuntu/stacks/grokv2/app.env`
+del contenedor) ni a los inventarios de `docs/comfyui/`: es estado local de la sesión de
+despliegue.
 
 ## 2. Formato
 
@@ -207,7 +208,7 @@ Al empezar cualquier sesión de despliegue:
    - distinto → es una instancia nueva: avisa en **una línea**, pasa la anterior a
      `[historial]` y reescribe.
 3. Si no hay dirección y no hay archivo, **pide el acceso una sola vez**. No sigas con
-   coordenadas inventadas ni con las de `.env` sin confirmarlas.
+   coordenadas inventadas ni con las de `app.env` / `.env` sin confirmarlas.
 4. Si hay archivo pero el acceso ya no responde, repórtalo y pide la dirección nueva; no
    borres el registro hasta tener un reemplazo válido.
 
@@ -216,18 +217,27 @@ recrea (Vast rota IP/puerto) o si el usuario indica otra máquina.
 
 ## 6. Consistencia con el bot
 
-Tras registrar una instancia nueva, comprueba **sin imprimir valores** que la `.env` del bot
-apunta a la misma máquina:
+El bot corre en el contenedor `grokv2-bot` y lee su configuración del `env_file`
+`/home/ubuntu/stacks/grokv2/app.env` (no del `.env` del repo). Tras registrar una instancia
+nueva, comprueba **sin imprimir el archivo ni valores** que apunta a la misma máquina:
 
 ```bash
-ACTUAL=$(sed -n 's/^COMFYUI_HOST=//p' /home/ubuntu/repos/grokV2/.env \
+CFG=/home/ubuntu/stacks/grokv2/app.env
+ACTUAL=$(sed -n 's/^COMFYUI_HOST=//p' "$CFG" \
   | tr -d '"' | tr -d "'" | tr -d '[:space:]' | head -1)
 [ "$ACTUAL" = "$HOST" ] && echo "host coincide" || echo "host NO coincide"
 ```
 
-Si no coincide, actualiza `COMFYUI_HOST`, `COMFYUI_PORT` y, en Vast,
-`COMFYUI_REMOTE_PORT=18188`; después `grokbot restart`. Reporta solo «coincide» o
-«actualizado», nunca el valor.
+Si no coincide, actualiza solo las claves `COMFYUI_HOST`, `COMFYUI_PORT` y, en Vast,
+`COMFYUI_REMOTE_PORT=18188` en `/home/ubuntu/stacks/grokv2/app.env` (sin volcar el archivo).
+Después recrea el contenedor para que relea el `env_file` (mutación: aprobación explícita):
+
+```bash
+/home/ubuntu/stacks/scripts/stackctl up grokv2 bot --yes
+```
+
+`stackctl restart` no relee `app.env`; `up -d` sí. Reporta solo «coincide» o «actualizado»,
+nunca el valor.
 
 ## 7. Seguridad
 

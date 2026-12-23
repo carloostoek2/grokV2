@@ -36,13 +36,32 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
+
 | `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | fp8mixed 19,12 GB | 14 (incluye `minimax_h3_i2v`) |
 | `l4` | L4 24 GB (y cualquier tarjeta de 20–39 GB) | fp8 12,24 + 4,88 GB | GGUF Q4_K_M 11,96 GB | 12 con menos de 28 GB de VRAM; 13 con 28 GB o más (`agil_edit_nsfw`) |
 | `t4` | T4 16 GB | GGUF Q4_K_M 6,97 GB | no | 4: `grok_style`, `agil_solo`, `agil_nsfw`, `grok_edit` |
 
+
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 14 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 13 (con Rapid AIO, MiniMax H3 imagen y Qwen 2512) |
+| `t4` | T4 16 GB | fp8 13,14 GB (staged) | fp8mixed 20,53 GB | 7: los 5 Krea/Moody + `agil_edit_qwen` y `qwen2512_t2i` |
+
+`agil_general_edit` (2026-11-30) usa la segunda LoRA del autor, `krea2_general_edit_v2`
+(1,83 GB): fondos, objetos, ropa y restyle con `ref_boost` 4 y 8 pasos. Las poses y la
+identidad siguen en `agil_solo_edit`/`agil_moody_edit` (Identity Edit V2, `ref_boost` 2).
+Ambos flujos usan `euler/simple` y cablean `target_latent`, como el workflow del autor.
+
+`t4` añade Moody (`agil_moody` y `agil_moody_edit`, 2026-11-30): el mismo grafo que sus
+hermanos Krea, con el UNET sustituido por `moodyKrea2Mix_v70_Q4_0.gguf` (Civitai 2739784
+v7, 8,31 GB, arch `krea2`). Ese arch exige el parche de `ComfyUI-GGUF` que declara
+`node_patches`; sin él el loader responde `Unexpected architecture type in GGUF file:
+'krea2'`. El GGUF de Krea Turbo es arch `qwen_image`, por eso el parche no hacía falta
+hasta ahora.
+
 `face_detail_impact` («Detalle cara») queda **fuera de todos los perfiles**: la función
 está retirada (arquitectura SDXL/Impact antigua) y no se descargan sus pesos. Por eso el
 botón «Detalle cara» ya no aparece bajo ningún resultado.
+
 
 Desde el 2026-11-11 (`237b0fc`), `l4` incluye `agil_edit_nsfw` («Ágil Edit NSFW») y
 descarga su checkpoint `checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors`. Ese archivo
@@ -62,6 +81,15 @@ no use el flujo.
 con descarga parcial a RAM y un tiempo aceptable), baja el valor de `min_vram_gb` a
 la VRAM que reporta la L4 (~22 GB) o quita la entrada para ofrecerlo en todo `l4`, y
 actualiza el conteo fijado en `tests/unit/providers/test_workflow_profiles.py`.
+
+
+> **2026-11-30 — Krea en T4 pasa a fp8.** El GGUF Q4 de Krea (7,49 GB, carga completa en
+> VRAM) resultó **más lento** que el fp8 en la T4 real: con el mismo grafo, 242 s vs 190 s.
+> El dequant por capa de ComfyUI-GGUF pesa más que el ahorro de memoria; el fp8 (13,14 GB)
+> entra en modo *staged* y corre más rápido. Moody y su edición conservan el GGUF Q4_0
+> (arch `krea2`), que sigue necesitando el parche de `ComfyUI-GGUF`.
+
+
 
 ## Detección
 
@@ -110,11 +138,29 @@ nodo. Sin ese parche el loader responde
 
 | Flujo | Pesos | Resultado | Tiempo |
 |---|---|---|---|
-| `grok_edit` | Krea GGUF Q4 + TE fp8 | edición correcta, identidad conservada | 257 s en frío / 179 s en caliente |
-| `agil_edit_qwen` | Qwen Edit GGUF Q4 + TE fp8 | edición correcta | 775 s (4,6 GB de UNET descargados a RAM) |
+| `grok_edit` (retirado 2026-11-16) | Krea GGUF Q4 + TE fp8 | edición correcta, identidad conservada | 257 s en frío / 179 s en caliente |
+| `agil_edit_qwen` (retirado) | Qwen Edit GGUF Q4 + TE fp8 | edición correcta | 775 s (4,6 GB de UNET descargados a RAM) |
 
-Qwen Edit en T4 funciona pero no es práctico; por eso `t4` no lo incluye. En L4
-el mismo GGUF no necesita descargar a RAM y debería bajar a ~2–4 min.
+Desde el 2026-11-16 `t4` ofrece `agil_solo` y `agil_solo_edit`, ambos sobre la misma base
+Krea. Desde el 2026-11-30 esa base es **fp8** (`krea2_turbo_fp8_scaled`), no el GGUF Q4:
+con el mismo grafo, el bot medía 242 s con GGUF y 190 s con fp8. Los tres flujos de edición
+Krea (`agil_solo_edit`, `agil_moody_edit` y `agil_general_edit`) adoptan además la geometría
+del workflow del autor (fuente a 1024 px de alto y latente de su tamaño; los dos primeros a
+8 pasos, General ya los tenía): el flujo del autor corre en 71–115 s y el bot a 1 MP/10
+pasos tardaba 185–192 s. La medición del bot ya con la geometría nueva queda pendiente.
+
+Desde 2026-12-23 `t4` también expone los dos flujos de Qwen en **fp8**:
+`agil_edit_qwen` (Qwen-Image-Edit-2511 `fp8mixed`, 20,53 GB) y `qwen2512_t2i`
+(Qwen-Image-2512 `fp8_e4m3fn`, 20,43 GB), con el text encoder Qwen2.5-VL-7B
+uncensored bf16 compartido y las LoRAs Lightning de 4 pasos. Con 16 GB de VRAM
+ComfyUI descarga a RAM/offload, así que van lentos (como MiniMax en L4); se
+incluyen a propósito para poder generar y editar con Qwen desde la T4.
+
+Desde el 2026-11-24 `l4` también expone `minimax_h3_image` y su hermano T2I
+(`minimax_h3_t2i`): cargan ~45 GB de pesos (UNET 21 GB + TE Qwen3VL-32B 15,7 GB +
+PE Qwen3.5 9B heretic 7,46 GB + VAE) en 24 GB de VRAM, así que ComfyUI offloadea y el
+flujo va lento; se acepta ese coste. Cualquier flujo de perfiles: `a100` 14,
+`l4` 13, `t4` 7.
 
 ## Cómo añadir o cambiar un peso
 
@@ -123,3 +169,13 @@ el mismo GGUF no necesita descargar a RAM y debería bajar a ~2–4 min.
 2. Ejecuta `actualizar_cuaderno.py --listar` y `--archivos-perfil <id>`.
 3. Pasa `pytest tests/unit/providers/test_workflow_profiles.py`: el test cruzado
    falla si una plantilla pide un archivo que el perfil no declara.
+
+
+## Cambios del 2026-11-14
+
+- `a100` suma `minimax_h3_i2v` (14 flujos) y sus 4 pesos de
+  `Comfy-Org/MiniMax-H3` (`18bc56c`). `l4` y `t4` no lo incluyen.
+- Los tres perfiles descargan `loras/RealisticSnapshotKrea2.safetensors` (Civitai
+  3084537, `auth=civitai`) y enlazan `loras/KNP_000003000.safetensors` →
+  `Krea2NSFWV4.safetensors`, para que el LoRA extra que pide la config del usuario
+  exista en el box (`9121d6c`).

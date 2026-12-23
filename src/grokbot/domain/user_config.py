@@ -46,32 +46,49 @@ VALID_VIDEO_MODES = ("fun", "normal", "spicy")
 # modelo/LoRA por separado. Para añadir un flujo: 1) registrar aquí su (id,
 # nombre) y 2) dejar caer el template ``<id>.json`` (con ``_meta``).
 COMFYUI_FLOWS = (
-    ("grok_style", "Grok Style"),
-    ("donut_face", "Donut Face"),
+    # El primero es el flujo por defecto (DEFAULT_COMFYUI_MODEL): edit acepta
+    # una imagen además del prompt y comparte modelo con agil_solo.
+    ("agil_solo_edit", "Ágil Solo Edit"),
+    # Edición general (General Edit V2): fondos, objetos, ropa; para poses e
+    # identidad está Ágil Solo Edit.
+    ("agil_general_edit", "Ágil Edit General"),
+    # Edición Qwen (Rapid-AIO NSFW v23) restituida el 2026-11-20: convive con
+    # la edición Krea (agil_solo_edit); ninguna sustituye a la otra.
+    ("agil_edit_nsfw", "Ágil Edit NSFW (Qwen)"),
     ("agil_solo", "Ágil solo"),
-    ("agil_nsfw", "Ágil NSFW"),
     ("agil_moody", "Ágil Moody"),
-    ("agil_edit_qwen", "Ágil Edit"),
-    ("agil_edit_nsfw", "Ágil Edit NSFW"),
-    ("grok_edit", "Grok Style Edit"),
+    # Edición sobre Moody: mismo grafo y LoRA que agil_solo_edit, solo cambia el
+    # UNET (Moody v7). En t4 se sustituye por el GGUF Q4_0.
+    ("agil_moody_edit", "Ágil Moody Edit"),
+    ("agil_solo_hq", "Ágil Solo (HQ A100)"),
+    ("agil_moody_hq", "Ágil Moody (HQ A100)"),
+    ("agil_edit_hq", "Ágil Edit (HQ A100)"),
     # Dirty* (dirty_realism/dirty_edit y sus variantes HQ) retirados
     # temporalmente el 2026-11-07: sus templates viven en
     # ``workflows/templates/_disabled/``. Reactivar = devolver las entradas a
     # esta tupla y mover los JSON de vuelta a ``templates/``.
-    ("grok_style_hq", "Grok Style (HQ A100)"),
-    ("agil_solo_hq", "Ágil Solo (HQ A100)"),
-    ("agil_nsfw_hq", "Ágil NSFW (HQ A100)"),
-    ("agil_moody_hq", "Ágil Moody (HQ A100)"),
-    ("grok_edit_hq", "Grok Edit (HQ A100)"),
-    ("agil_edit_hq", "Ágil Edit (HQ A100)"),
+    ("donut_face", "Donut Face"),
     ("wan_i2v", "Wan I2V"),
     ("qwen21_t2i", "Qwen 2.1"),
     ("flux1_dev_t2i", "Flux.1 Dev"),
-    ("minimax_h3_i2v", "MiniMax H3"),
+    # MiniMax H3 por modalidad: el grafo de video (i2v) y los de imagen
+    # (edición con foto y su hermano solo-texto, que no se muestra en el menú).
+    # Los tres comparten el TE Qwen3VL-32B.
+    ("minimax_h3_i2v", "MiniMax H3 Video"),
+    ("minimax_h3_image", "MiniMax H3 Imagen"),
+    ("minimax_h3_t2i", "MiniMax H3 Imagen (texto)"),
     ("face_detail_impact", "Face Detail"),
     ("instantid_sdxl", "InstantID SDXL"),
     ("ohwx_krea2", "Ohwx"),
     ("ohwx_edit", "Ohwx Edit"),
+    # Edición con el 2511 original (sin el horneado NSFW): grafo oficial de
+    # Qwen-Image-Edit-2511 + Lightning 4 pasos, con la foto como referencia.
+    # Estaba en templates/_disabled/ desde el retiro del 2509; se reintegra
+    # para poder probar LoRAs de personaje sobre el modelo limpio.
+    ("agil_edit_qwen", "Ágil Edit (Qwen 2511)"),
+    # Texto→imagen con el 2512 (el base T2I de la familia Qwen Image). Sirve
+    # para probar LoRAs de personaje sin la condicion de la foto de referencia.
+    ("qwen2512_t2i", "Qwen 2512 (texto)"),
 )
 DEFAULT_COMFYUI_MODEL = COMFYUI_FLOWS[0][0]
 VALID_COMFYUI_MODELS = tuple(_id for _id, _label in COMFYUI_FLOWS)
@@ -88,6 +105,9 @@ COMFYUI_MENU_HIDDEN_FLOWS = frozenset({
     "instantid_sdxl",
     "ohwx_krea2",
     "ohwx_edit",
+    # Hermano solo-texto de MiniMax H3 Imagen: se usa en automático cuando no
+    # hay foto, así que no ocupa un botón propio en el menú.
+    "minimax_h3_t2i",
 })
 
 # Result-chain stages (Telegram buttons under a ComfyUI image). The callback
@@ -99,16 +119,28 @@ PIPE_STAGES = (PIPE_EDIT, PIPE_DETAIL, PIPE_RETAKE)
 FACE_DETAIL_FLOW_ID = "face_detail_impact"
 # T2I id → edit sibling. No entry means the Editar button stays hidden.
 COMFYUI_EDIT_SIBLINGS = {
-    "grok_style": "grok_edit",
-    "grok_style_hq": "grok_edit_hq",
+    "agil_solo": "agil_solo_edit",
+    "agil_moody": "agil_moody_edit",
     "agil_solo_hq": "agil_edit_hq",
     "agil_moody_hq": "agil_edit_hq",
-    "agil_nsfw_hq": "agil_edit_nsfw",
-    "qwen21_t2i": "agil_edit_qwen",
-    "agil_solo": "agil_edit_qwen",
-    "agil_moody": "agil_edit_qwen",
-    "agil_nsfw": "agil_edit_nsfw",
     "ohwx_krea2": "ohwx_edit",
+}
+
+# Hermano de texto de un flujo de edición. Si el flujo resuelto exige foto y el
+# pedido no la trae (p. ej. el default agil_solo_edit con un prompt de texto),
+# el provider usa este flujo en lugar de rechazar la generación. La elección es
+# canónica: la relación COMFYUI_EDIT_SIBLINGS es varios-a-uno y aquí se fija el
+# hermano base (agil_solo_edit -> agil_solo, no agil_moody).
+COMFYUI_TEXT_FALLBACKS = {
+    "agil_solo_edit": "agil_solo",
+    # Igual que Ágil Solo Edit: sin foto, el hermano T2I de Moody. En t4 el
+    # perfil declara ambos, así que el fallback resuelve.
+    "agil_moody_edit": "agil_moody",
+    "agil_edit_hq": "agil_solo_hq",
+    "ohwx_edit": "ohwx_krea2",
+    # MiniMax H3 Image genera y edita: sin foto se usa el hermano T2I, así que
+    # el flujo visible acepta texto o una imagen de referencia indistintamente.
+    "minimax_h3_image": "minimax_h3_t2i",
 }
 
 
@@ -400,13 +432,18 @@ class VideoConfig:
 class ComfyUIConfig:
     """Persisted per-user ComfyUI **flow** selection.
 
-    ``model`` es el id de flujo (p. ej. ``"grok_style"``); el workflow de ese
+    ``model`` es el id de flujo (p. ej. ``"agil_solo"``); el workflow de ese
     flujo trae su modelo/LoRA horneados. ``lora``/``refine`` quedan dormidos
     (persistidos por compat; no participan en la resolución).
 
     ``lora_stacks`` es el stack **adicional** por flujo que el usuario arma
     desde Telegram: se inyecta al final de la cadena de modelo y nunca sustituye
     lo horneado. Un flujo sin entrada no lleva LoRAs extra.
+
+    ``prompt_expander`` controla el expansor de prompt (PE) de los flujos que lo
+    declaran en ``_meta.prompt_expander_node`` (MiniMax H3 Imagen): ``True`` usa
+    el caption expandido por el modelo 9B; ``False`` usa el prompt tal cual lo
+    escribió el usuario. En flujos sin PE no tiene efecto.
     """
 
     model: str = DEFAULT_COMFYUI_MODEL
@@ -414,6 +451,8 @@ class ComfyUIConfig:
     refine: str = DEFAULT_COMFYUI_REFINE  # "0"/"1" as str (JSON parity)
     seed_mode: str = VALID_COMFYUI_SEED_MODES[0]
     seed: int = 0
+    # Expansor de prompt (solo flujos que lo declaran). True = caption 9B.
+    prompt_expander: bool = True
     # Tuple of (flow_id, entries): frozen + ordered, same semantics as a dict.
     lora_stacks: tuple[tuple[str, tuple[LoraStackEntry, ...]], ...] = ()
 
@@ -441,6 +480,10 @@ class ComfyUIConfig:
         seed = rec.get("seed", 0)
         if not is_valid_comfyui_seed(seed):
             seed = 0
+        # Sesiones viejas no traen la clave: el PE queda encendido (default).
+        prompt_expander = rec.get("prompt_expander", True)
+        if not isinstance(prompt_expander, bool):
+            prompt_expander = True
         lora_stacks = _normalize_lora_stacks(rec.get("lora_stacks"))
         return cls(
             model=model,
@@ -448,6 +491,7 @@ class ComfyUIConfig:
             refine=refine,
             seed_mode=seed_mode,
             seed=seed,
+            prompt_expander=prompt_expander,
             lora_stacks=lora_stacks,
         )
 
@@ -458,6 +502,7 @@ class ComfyUIConfig:
             "refine": self.refine,
             "seed_mode": self.seed_mode,
             "seed": self.seed,
+            "prompt_expander": self.prompt_expander,
             "lora_stacks": {
                 flow_id: [entry.to_record() for entry in entries]
                 for flow_id, entries in self.lora_stacks
@@ -589,6 +634,7 @@ class UserConfig:
             "comfyui_model": self.comfyui.model,
             "comfyui_lora": self.comfyui.lora,
             "comfyui_refine": self.comfyui.refine,
+            "comfyui_prompt_expander": self.comfyui.prompt_expander,
             "comfyui_lora_stacks": {
                 flow_id: [entry.to_record() for entry in entries]
                 for flow_id, entries in self.comfyui.lora_stacks

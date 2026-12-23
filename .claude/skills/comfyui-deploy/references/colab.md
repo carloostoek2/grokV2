@@ -101,7 +101,11 @@ Reglas de la fase:
   para no gastar unidades sin poder correr.
 - Log: `/home/ubuntu/comfy-colab/preparacion.log`.
 - `--sin-preparar` omite la fase y deja que el cuaderno verifique/descargue dentro de la GPU.
-- `--no-drive` también la omite (no habría dónde persistir los pesos).
+- `--no-drive` omite **solo** la fase CPU (no podría persistir los pesos), pero el cuaderno
+  **verifica y descarga en segundo plano** los que falten, a `/content` (efímero): lanza el
+  descargador desacoplado (log `/content/descargas.log`) y sigue con nodos y arranque. Primero
+  baja los pesos de `agil_solo_edit`, de menor a mayor; cada peso aparece al completarse sin
+  reiniciar ComfyUI. Un `flock` evita dos descargadores si el cuaderno se re-ejecuta.
 - Con una sesión GPU ya activa no se repite; `--preparar` la reinicia para re-verificar.
 
 ### 2.3 Fase 2 — sesión GPU y cuaderno
@@ -109,14 +113,19 @@ Reglas de la fase:
 Si la fase CPU quedó completa, el lanzador:
 
 1. Reutiliza la sesión `comfy` solo si coincide con la tarjeta y `High-RAM`.
-2. Si no, la detiene y crea una nueva:
+2. Si hay una sesión activa con otra tarjeta, **pregunta**: usarla tal cual
+   (por defecto) o cerrarla y crear la pedida. Si no puede preguntar de forma
+   visible (sin TTY, stderr redirigido o en segundo plano), aborta salvo que se
+   pase `--usar-sesion` o `--reemplazar-sesion`; `--solo` y `--preparar`
+   implican reemplazarla.
+3. Si no hay sesión (o se decidió reemplazar), la crea:
 
 ```bash
 colab --config /home/ubuntu/comfy-colab/sessions.json new -s comfy --gpu A100 --high-mem
 ```
 
-3. Monta Drive si hace falta.
-4. Ejecuta el cuaderno:
+4. Monta Drive si hace falta.
+5. Ejecuta el cuaderno:
 
 ```bash
 colab --config /home/ubuntu/comfy-colab/sessions.json exec -s comfy \
@@ -198,13 +207,17 @@ en el `.ipynb`.
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos | Descarga aprox. |
 |---|---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 (24,5 + 8,3 GB) | fp8mixed (19,1 GB) | 13 | ~112 GB |
-| `l4` | L4 | fp8 (12,2 + 4,9 GB) | GGUF Q4 (12,0 GB) | 12 | ~63 GB |
-| `t4` | T4 16 GB | GGUF Q4 (7,0 GB) | no | 4 | ~21 GB |
+| `a100` | A100 / H100 | bf16 (24,5 + 8,3 GB) | fp8mixed (19,1 GB) | 12 | ~114 GB |
+| `l4` | L4 | fp8 (12,2 + 4,9 GB) | GGUF Q4 (12,0 GB) | 11 | ~65 GB |
+| `t4` | T4 16 GB | GGUF Q4 (7,5 GB) + Moody Q4 (8,3 GB) | no | 5 | ~31 GB |
 
-Flujos del perfil `t4`: `grok_style`, `agil_solo`, `agil_nsfw`, `grok_edit`. Medido en T4:
-179 s por edición en caliente (257 s el primer pase con carga). Qwen Edit funciona pero
-tarda 775 s, por eso queda fuera.
+Flujos del perfil `t4`: `agil_solo`, `agil_solo_edit`, `agil_general_edit`, `agil_moody`,
+`agil_moody_edit`. Medido en T4: 179 s por edición Krea en caliente (257 s el primer pase
+con carga); con `euler/simple`, `ref_boost` 2 y `target_latent` el pase caliente quedó en
+198 s (2026-11-30). Qwen Edit funciona pero tarda 775 s, por eso queda fuera. Moody
+(`moodyKrea2Mix_v70_Q4_0.gguf`, arch `krea2`) **exige** el parche `krea2` de
+`ComfyUI-GGUF`; el GGUF de Krea Turbo es arch `qwen_image` y no lo necesitaba. Los flujos
+de edición requieren `comfyui-krea2edit` **v2.0.0** (`13ef60f`).
 
 La GPU real manda: la celda 5 vuelve a detectar la tarjeta con `torch.cuda.get_device_name()`
 y la VRAM. Si se pidió una tarjeta y Colab entregó otra, el cuaderno usa la que hay y avisa.
@@ -247,8 +260,19 @@ Tras recrear la VM, la primera pasada de un flujo que carga 20 GB desde Drive ta
 | `colab-comfy cache` | Vaciar la caché de nginx |
 | `colab-comfy login` | Cambiar de cuenta de Google |
 | `colab-comfy whoami` | Ver la cuenta activa |
+| `esperar_colab.sh` | Espera una GPU (A100 por defecto), 3 intentos por ciclo, reintento cada 15 min y aviso por Telegram al asignarla |
 
 Atajo: `colab-comfy +1h` equivale a `colab-comfy ampliar 1h`.
+
+Cuando Colab está saturado, `esperar_colab.sh` automatiza el reintento sin
+duplicar el arranque: cada ciclo llama a `colab-comfy <GPU> --no-drive` (con
+`--fallback L4` pide A100 y, si los 3 intentos dan 503, prueba L4 en el mismo
+ciclo), espera `ESPERA_MIN` (15 min) si no hay capacidad y termina en cuanto la
+sesión se crea. El arranque (nodos, pesos y ComfyUI) sigue solo en segundo
+plano. Sin Drive, el cuaderno prepara el entorno en la GPU, así que el aviso
+llega en cuanto se asigna la sesión. El aviso sale por el bot grokV2 (token de
+`repos/grokV2/.env`) y se envía una sola vez, solo al éxito; los 503 no generan
+mensajes. Log: `~/.local/state/comfy-colab/esperar_colab.log`.
 
 ## 7. Actualizar flujos, pesos, versión o nodos
 
@@ -267,6 +291,13 @@ Atajo: `colab-comfy +1h` equivale a `colab-comfy ampliar 1h`.
 2. Ejecutar `actualizar_cuaderno.py` (lo hace el lanzador) para regenerar el cuaderno y
    `preparar_modelos.py`.
 3. Arrancar; la fase CPU descarga solo lo que falte.
+
+Origen de las descargas que hace `preparar_modelos.py` (y la celda 5): **HF por aria2**
+multi-conexión y **Civitai por curl** mono-conexión. Desde 2026-11-30 `b2.civitai.com`
+devuelve `403` a aria2 en algunos archivos (p. ej. `grokstyle_krea2_v2.safetensors`)
+incluso con `-x1 -s1`; curl sigue la redirección firmada y baja con `200`. Si un peso de
+Civitai queda `pendiente` en `preparacion.log`, comprobar que `secrets.env` tenga
+`CIVITAI_TOKEN` y que el log diga `descargando` con curl.
 
 Alternativa dentro de la VM: usar el nodo **Workflow Models Downloader** de la UI o la API
 `POST /workflow-models/download-url` a través del túnel. Después, reiniciar ComfyUI.
@@ -289,7 +320,7 @@ La celda 7 clona los nodos requeridos y, la primera vez de cada VM, instala sus
 
 - `ComfyUI-GGUF`
 - `ComfyUI-Krea2-NAG` (`0afb38d`)
-- `comfyui-krea2edit` (`86f886d`)
+- `comfyui-krea2edit` (`13ef60f`, v2.0.0)
 - `rgthree-comfy`
 - `seedvr2_videoupscaler`
 - `ComfyUI-Krea2T-Enhancer` (`20dd940`)
@@ -339,6 +370,7 @@ done
 | Síntoma | Causa | Acción |
 |---|---|---|
 | `Endpoint not found (HTTP 404)` | Token del runtime caducado (~1 h) | `refresh_runtime_token.py --config ... --session comfy --recover`; luego `colab-comfy tunnel` |
+| `colab ssh` responde `403 Forbidden` | Se reemplazó el token de creación por el de `list_assignments()`, acotado al puerto 8080, antes del handshake SSH | No refrescar un token aún vigente: `refresh_runtime_token.py` lo conserva si `token_expires_at` no ha vencido; el handshake SSH usa el token de creación |
 | `Session not found` | El alias `comfy` no está registrado en `sessions.json` | Reconstruir el `SessionState` desde `list_assignments()` o relanzar el stack; no editar el JSON a mano |
 | Un segundo `ssh colab-comfy` da 404/429 | La única sesión SSH la ocupa el túnel | No abrir otra; usar el túnel vivo |
 | `DRIVE_NO` | Drive no montó | `colab-comfy` reintenta; revisar permisos de la cuenta |

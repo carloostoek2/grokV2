@@ -79,28 +79,63 @@ def test_config_variant_keyboard():
     assert rows[1][0].text == "✅ Alta calidad"
 
 
+def test_config_comfyui_keyboard_shows_prompt_expander_only_for_pe_flows():
+    from grokbot.providers.comfyui.workflows.resolver import (
+        configure_workflow_source,
+        reset_workflow_source,
+    )
+
+    configure_workflow_source(source="embed", host="", profile="a100")
+
+    cfg = ComfyUIConfig(model="minimax_h3_image", prompt_expander=False)
+    rows = kb.config_comfyui_keyboard(cfg).inline_keyboard
+    data = flat_callback_data(kb.config_comfyui_keyboard(cfg))
+    labels = [b.text for row in rows for b in row]
+    assert "cfg:comfyui:expander" in data
+    assert "🧠 Expansor de prompt: desactivado" in labels
+
+    on = flat_callback_data(
+        kb.config_comfyui_keyboard(
+            ComfyUIConfig(model="minimax_h3_image", prompt_expander=True)
+        )
+    )
+    assert "cfg:comfyui:expander" in on
+    labels_on = [
+        b.text
+        for row in kb.config_comfyui_keyboard(
+            ComfyUIConfig(model="minimax_h3_image", prompt_expander=True)
+        ).inline_keyboard
+        for b in row
+    ]
+    assert "🧠 Expansor de prompt: activado" in labels_on
+
+    # Un flujo sin PE no muestra el toggle.
+    other = flat_callback_data(kb.config_comfyui_keyboard(ComfyUIConfig(model="agil_solo")))
+    assert "cfg:comfyui:expander" not in other
+    reset_workflow_source()
+
+
 def test_config_comfyui_keyboard_lists_seeds_and_flows():
-    cfg = ComfyUIConfig(model="grok_style")
+    cfg = ComfyUIConfig(model="agil_solo")
     data = flat_callback_data(kb.config_comfyui_keyboard(cfg))
     # Flujos del menú + navegación; sin legacy, sin flujos ocultos y sin Dirty*.
     assert data == [
         "cfg:comfyui:seed:random",
         "cfg:comfyui:seed:batch",
         "cfg:comfyui:seed:fixed",
-        "cfg:comfyui:flow:grok_style",
-        "cfg:comfyui:flow:agil_solo",
-        "cfg:comfyui:flow:agil_nsfw",
-        "cfg:comfyui:flow:agil_moody",
-        "cfg:comfyui:flow:agil_edit_qwen",
+        "cfg:comfyui:flow:agil_solo_edit",
+        "cfg:comfyui:flow:agil_general_edit",
         "cfg:comfyui:flow:agil_edit_nsfw",
-        "cfg:comfyui:flow:grok_edit",
-        "cfg:comfyui:flow:grok_style_hq",
+        "cfg:comfyui:flow:agil_solo",
+        "cfg:comfyui:flow:agil_moody",
+        "cfg:comfyui:flow:agil_moody_edit",
         "cfg:comfyui:flow:agil_solo_hq",
-        "cfg:comfyui:flow:agil_nsfw_hq",
         "cfg:comfyui:flow:agil_moody_hq",
-        "cfg:comfyui:flow:grok_edit_hq",
         "cfg:comfyui:flow:agil_edit_hq",
         "cfg:comfyui:flow:minimax_h3_i2v",
+        "cfg:comfyui:flow:minimax_h3_image",
+        "cfg:comfyui:flow:agil_edit_qwen",
+        "cfg:comfyui:flow:qwen2512_t2i",
         "cfg:lora:open",
         "cfg:back:model",
         "cfg:close",
@@ -112,11 +147,15 @@ def test_config_comfyui_keyboard_lists_seeds_and_flows():
 
 
 def test_config_comfyui_has_no_legacy_model_lora_refine_rows():
-    cfg = ComfyUIConfig(model="grok_style")
+    cfg = ComfyUIConfig(model="agil_solo")
     rows = kb.config_comfyui_keyboard(cfg).inline_keyboard
     labels = [b.text for row in rows for b in row]
     assert labels[0] == "✅ Semilla aleatoria por imagen"
-    assert labels[3] == "✅ Grok Style"
+    # El flujo por defecto (edit) va primero; el seleccionado lleva ✅.
+    assert labels[3] == "• Ágil Solo Edit"
+    assert labels[4] == "• Ágil Edit General"
+    assert labels[5] == "• Ágil Edit NSFW (Qwen)"
+    assert labels[6] == "✅ Ágil solo"
     for row in rows:
         for b in row:
             if b.callback_data is None:
@@ -180,15 +219,25 @@ def test_variables_picker_keyboard():
 def test_packages_keyboards():
     data = flat_callback_data(kb.packages_keyboard(["2b_outfits"]))
     assert data == ["var:pack:view:2b_outfits", "var:pack:new", "var:pack:back"]
-    view_active = flat_callback_data(kb.package_view_keyboard("2b_outfits", "2b_outfits"))
-    assert view_active == ["var:pack:del:2b_outfits", "var:packs", "var:pack:back"]
+    lst = {"poses": ["a", "b"], "angles": ["c"]}
+    view_active = flat_callback_data(kb.package_view_keyboard("2b_outfits", "2b_outfits", lst))
+    assert view_active == [
+        "var:pack:list:2b_outfits:0",
+        "var:pack:list:2b_outfits:1",
+        "var:pack:export:2b_outfits",
+        "var:pack:del:2b_outfits",
+        "var:packs",
+        "var:pack:back",
+    ]
     view_inactive = flat_callback_data(kb.package_view_keyboard("otro", "2b_outfits"))
     assert view_inactive == [
+        "var:pack:export:otro",
         "var:pack:activate:otro",
         "var:pack:del:otro",
         "var:packs",
         "var:pack:back",
     ]
+    assert flat_callback_data(kb.package_list_keyboard("otro")) == ["var:pack:view:otro"]
 
 
 def test_config_provider_keyboard_nano_banana_only_kie_replicate():
@@ -211,12 +260,12 @@ def test_config_variant_keyboard_nano_banana():
 
 
 def test_comfy_result_keyboard_is_stage_gated():
-    grok = flat_callback_data(kb.comfy_result_keyboard("grok_style"))
+    grok = flat_callback_data(kb.comfy_result_keyboard("agil_solo"))
     assert grok == ["regen", "pipe:edit", "pipe:detail", "pipe:retake"]
     flux = flat_callback_data(kb.comfy_result_keyboard("flux1_dev_t2i"))
     assert flux == ["regen", "pipe:detail", "pipe:retake"]
     assert "pipe:edit" not in flux
-    edit = flat_callback_data(kb.comfy_result_keyboard("grok_edit"))
+    edit = flat_callback_data(kb.comfy_result_keyboard("agil_solo_edit"))
     assert edit == ["regen", "pipe:detail"]
     detail = flat_callback_data(kb.comfy_result_keyboard("face_detail_impact"))
     assert detail == ["regen"]
@@ -239,10 +288,10 @@ def test_comfy_result_keyboard_is_stage_gated():
 
 def test_config_comfyui_lora_stack_keyboard_rows():
     cfg = ComfyUIConfig(
-        model="grok_style",
+        model="agil_solo",
         lora_stacks=(
             (
-                "grok_style",
+                "agil_solo",
                 (LoraStackEntry("krea2/very_long_style_name.safetensors", 0.8),),
             ),
         ),
@@ -263,7 +312,7 @@ def test_config_comfyui_lora_stack_keyboard_rows():
 
 
 def test_config_comfyui_lora_stack_keyboard_without_entries():
-    cfg = ComfyUIConfig(model="grok_style")
+    cfg = ComfyUIConfig(model="agil_solo")
 
     rows = kb.config_comfyui_lora_keyboard(cfg).inline_keyboard
 

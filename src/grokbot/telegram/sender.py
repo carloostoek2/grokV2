@@ -26,9 +26,10 @@ Reglas de la capa (SPEC §5.2 / PLAN D1):
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 
 from grokbot.application.events import ItemResult
 from grokbot.repositories.base import GenerationRefsRepository
@@ -36,6 +37,7 @@ from grokbot.telegram.chat_ui import ChatUI
 from grokbot.telegram.downloader import DownloadTooLargeError
 from grokbot.telegram.formatters import (
     SENSITIVE_DOWNLOAD_WARNING,
+    format_expanded_prompt,
     format_result_caption,
 )
 from grokbot.domain.user_config import VALID_COMFYUI_MODELS
@@ -47,6 +49,8 @@ from grokbot.telegram.ports import (
     SentMessage,
     TelegramGateway,
 )
+
+logger = logging.getLogger(__name__)
 
 # --- Copy de errores de lectura/descarga (grok, user-safe R6/R10) ------------
 _ERR_NO_IMAGE = "No se pudo leer la imagen generada."
@@ -413,6 +417,7 @@ class ResultSender:
                 )
             if delete_status and status_id is not None:
                 await ui.delete(status_id)
+            await self._send_expanded_prompt(ui, meta, sent.message_id)
             return SentItem(primary=sent, sent=(sent,), kind="image")
 
         chunks: list[tuple[int, bytes]] = []
@@ -474,9 +479,36 @@ class ResultSender:
             )
         if delete_status and status_id is not None:
             await ui.delete(status_id)
+        await self._send_expanded_prompt(ui, meta, sent_group[0].message_id)
         return SentItem(
             primary=sent_group[0], sent=tuple(sent_group), is_album=True, kind="album"
         )
+
+    async def _send_expanded_prompt(
+        self,
+        ui: ChatUI,
+        meta: dict,
+        reply_to_message_id: int,
+    ) -> None:
+        """Send the PE-rewritten prompt as its own message(s).
+
+        Own messages (4096) because the photo caption (1024) would truncate it.
+        This is informational: the image is already out, so any Telegram
+        delivery failure is logged and never reverts the send. The prompt
+        itself is never logged.
+        """
+        prompt = meta.get("expanded_prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            return
+        for index, chunk in enumerate(format_expanded_prompt(prompt)):
+            try:
+                await ui.send_text(
+                    chunk,
+                    reply_to_message_id=reply_to_message_id if index == 0 else None,
+                )
+            except TelegramAPIError:
+                logger.warning("expanded prompt delivery failed; continuing")
+                return
 
     async def _deliver_local_image(
         self,

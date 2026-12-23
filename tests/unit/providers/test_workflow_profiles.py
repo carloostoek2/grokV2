@@ -42,7 +42,7 @@ def test_los_tres_perfiles_existen_y_su_default_es_valido():
 
 
 def test_a100_usa_bf16_para_krea():
-    graph = flow_graphs(PROFILES["a100"])["grok_edit"]
+    graph = flow_graphs(PROFILES["a100"])["agil_solo_edit"]
     unet = _unet_nodes(graph)[0]
     assert unet["class_type"] == "UNETLoader"
     assert unet["inputs"]["unet_name"] == "krea2_turbo_bf16.safetensors"
@@ -52,21 +52,47 @@ def test_a100_usa_bf16_para_krea():
         if isinstance(node, dict) and node.get("class_type") == "CLIPLoader"
     ]
     assert clips == ["qwen3vl_4b_bf16.safetensors"]
+    qwen = _unet_nodes(flow_graphs(PROFILES["a100"])["agil_edit_qwen"])[0]
+    assert qwen["class_type"] == "UNETLoader"
+    assert qwen["inputs"]["unet_name"] == "qwen_image_edit_2511_bf16.safetensors"
 
 
-def test_t4_cambia_el_unet_a_gguf_y_quita_weight_dtype():
-    graph = flow_graphs(PROFILES["t4"])["grok_edit"]
+def test_t4_usa_krea_fp8_y_moody_gguf():
+    """En la T4 real el GGUF Q4 de Krea es más lento que el fp8 (dequant por
+    capa en ComfyUI-GGUF): medido 242 s vs 190 s con el mismo grafo. El perfil
+    t4 pasa a fp8; Moody conserva su GGUF Q4_0 (arch krea2)."""
+    graph = flow_graphs(PROFILES["t4"])["agil_solo_edit"]
     unet = _unet_nodes(graph)[0]
-    assert unet["class_type"] == "UnetLoaderGGUF"
-    assert unet["inputs"] == {"unet_name": "Krea-2-Turbo-Q4_K_M.gguf"}
+    assert unet["class_type"] == "UNETLoader"
+    assert unet["inputs"] == {
+        "unet_name": "krea2_turbo_fp8_scaled.safetensors",
+        "weight_dtype": "default",
+    }
+
+    moody = _unet_nodes(flow_graphs(PROFILES["t4"])["agil_moody_edit"])[0]
+    assert moody["class_type"] == "UnetLoaderGGUF"
+    assert moody["inputs"] == {"unet_name": "moodyKrea2Mix_v70_Q4_0.gguf"}
 
 
-def test_l4_usa_qwen_edit_gguf_pero_krea_sigue_en_fp8():
+def test_t4_expone_qwen_edicion_y_generacion_en_fp8():
+    """T4 suma Qwen Edit (fp8mixed) y Qwen 2512 texto→imagen (fp8_e4m3fn)."""
+    assert "agil_edit_qwen" in PROFILES["t4"].flows
+    assert "qwen2512_t2i" in PROFILES["t4"].flows
+    graphs = flow_graphs(PROFILES["t4"])
+    edit = _unet_nodes(graphs["agil_edit_qwen"])[0]
+    assert edit["class_type"] == "UNETLoader"
+    assert edit["inputs"]["unet_name"] == "qwen_image_edit_2511_fp8mixed.safetensors"
+    t2i = _unet_nodes(graphs["qwen2512_t2i"])[0]
+    assert t2i["class_type"] == "UNETLoader"
+    assert t2i["inputs"]["unet_name"] == "qwen_image_2512_fp8_e4m3fn.safetensors"
+
+
+def test_l4_usa_qwen_edit_bf16_y_krea_en_fp8():
     graphs = flow_graphs(PROFILES["l4"])
-    qwen = _unet_nodes(graphs["agil_edit_qwen"])[0]
-    assert qwen["class_type"] == "UnetLoaderGGUF"
-    assert qwen["inputs"]["unet_name"] == "qwen-image-edit-2511-Q4_K_M.gguf"
-    krea = _unet_nodes(graphs["grok_edit"])[0]
+    qwen = _unet_nodes(graphs["agil_edit_hq"])[0]
+    assert qwen["class_type"] == "UNETLoader"
+    assert qwen["inputs"]["unet_name"] == "qwen_image_edit_2511_bf16.safetensors"
+    krea = _unet_nodes(graphs["agil_solo_edit"])[0]
     assert krea["class_type"] == "UNETLoader"
     assert krea["inputs"]["unet_name"] == "krea2_turbo_fp8_scaled.safetensors"
 
@@ -130,11 +156,15 @@ def test_resolver_filtra_y_adapta_por_perfil():
         assert active_profile() is not None
         assert active_profile().id == "t4"
         assert [f.id for f in flows()] == list(PROFILES["t4"].flows)
-        flow = get_flow("grok_edit")
+        flow = get_flow("agil_solo_edit")
         assert flow is not None
-        assert flow.graph["2"]["class_type"] == "UnetLoaderGGUF"
+        assert flow.graph["2"]["class_type"] == "UNETLoader"
+        assert (
+            flow.graph["2"]["inputs"]["unet_name"]
+            == "krea2_turbo_fp8_scaled.safetensors"
+        )
         # Flujo de A100 que no cabe en la T4: no existe para el bot.
-        assert get_flow("grok_style_hq") is None
+        assert get_flow("agil_edit_hq") is None
     finally:
         reset_workflow_source()
 
@@ -143,9 +173,9 @@ def test_resolver_sin_perfil_devuelve_todas_las_plantillas():
     reset_workflow_source()
     try:
         ids = {flow.id for flow in flows()}
-        assert "grok_style_hq" in ids
-        assert "grok_edit" in ids
-        assert get_flow("grok_style_hq") is not None
+        assert "agil_solo_edit" in ids
+        assert "agil_edit_hq" in ids
+        assert get_flow("agil_solo_edit") is not None
     finally:
         reset_workflow_source()
 
@@ -193,7 +223,7 @@ async def test_refresh_profile_detecta_t4_y_no_abre_tunel():
         assert active_profile().id == "t4"
         # La detección consume el túnel ya activo, no lo abre.
         assert _FakeTransport.ensure_calls == 0
-        assert get_flow("agil_edit_qwen") is None
+        assert get_flow("agil_edit_hq") is None
     finally:
         reset_workflow_source()
 

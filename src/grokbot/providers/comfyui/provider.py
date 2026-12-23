@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 from grokbot.domain.generation import GenerationRequest, GenerationResult, MediaType
 from grokbot.domain.user_config import (
     COMFYUI_SEED_LIMIT,
+    COMFYUI_TEXT_FALLBACKS,
     DEFAULT_COMFYUI_MODEL,
     is_valid_comfyui_seed,
     parse_lora_stack,
@@ -55,6 +56,7 @@ from grokbot.providers.comfyui.workflows.resolver import (
     patchable_seed_nodes,
     render,
     set_active_profile,
+    steps_for_loras,
 )
 
 _COMFY_IMAGE_TIMEOUT = 600
@@ -113,6 +115,7 @@ class ComfyUIProvider:
         workflows_dir: str = "/workspace/ComfyUI/user/default/api_workflows",
         workflow_cache_ttl: float = 45.0,
         weight_profile: str = "",
+        menu_flows: str = "",
         transport: SshLocalForward | None = None,
         client_factory: Callable[[str], ComfyApiClient] | None = None,
         tmpdir: str | Path | None = None,
@@ -129,6 +132,8 @@ class ComfyUIProvider:
         # Perfil de pesos: "auto" se detecta de la GPU en el primer uso;
         # un id concreto ("a100"|"l4"|"t4") lo fuerza; "" no gestiona perfil.
         self._weight_profile = (weight_profile or "").strip().lower()
+        # Allowlist de menú del box (CSV de ids); "" = sin filtro.
+        self._menu_flows = (menu_flows or "").strip()
         self._profile_checked_at = 0.0
         # Source-of-truth for API graphs: Vast api_workflows/ (SSH) with embed fallback.
         configure_workflow_source(
@@ -138,6 +143,7 @@ class ComfyUIProvider:
             workflows_dir=workflows_dir,
             cache_ttl=workflow_cache_ttl,
             profile=self._weight_profile or None,
+            flows=self._menu_flows or None,
         )
         self._client_factory = client_factory or (lambda url: ComfyApiClient(url))
         self._tmpdir = Path(tmpdir) if tmpdir is not None else _DEFAULT_TMPDIR
@@ -283,6 +289,35 @@ class ComfyUIProvider:
         return flow
 
     @staticmethod
+    def _fallback_without_source(flow: Flow) -> Flow:
+        """Un flujo de edición sin foto cae a su hermano de texto.
+
+        Con ``agil_solo_edit`` como flujo por defecto, cualquier prompt de texto
+        sin foto se rechazaría. El hermano comparte modelo y pesos, así que se
+        genera la imagen desde el prompt en vez de devolver un aviso. Si el
+        hermano no está instalado, se conserva el original y ``_validate_flow``
+        deja el mensaje de «envía la foto».
+        """
+        if not flow.requires_source:
+            return flow
+        candidato = COMFYUI_TEXT_FALLBACKS.get(flow.id)
+        alterno = get_flow(candidato) if candidato else None
+        if alterno is None or alterno.requires_source:
+            if candidato:
+                logger.warning(
+                    "ComfyUI flow %s sin foto: el hermano %s no está disponible",
+                    flow.id,
+                    candidato,
+                )
+            return flow
+        logger.info(
+            "ComfyUI flow %s sin foto: se usa el hermano de texto %s",
+            flow.id,
+            alterno.id,
+        )
+        return alterno
+
+    @staticmethod
     def _validate_flow(
         flow: Flow,
         request: GenerationRequest,
@@ -347,6 +382,7 @@ class ComfyUIProvider:
         locals_: list[str],
         *,
         seed: int | None = None,
+        expanded_prompt: str | None = None,
     ) -> GenerationResult:
         if not locals_:
             raise ProviderUnavailableError(_NO_DOWNLOAD_MSG, user_message=_NO_DOWNLOAD_MSG)
@@ -356,6 +392,8 @@ class ComfyUIProvider:
         }
         if seed is not None:
             meta["seed"] = seed
+        if expanded_prompt:
+            meta["expanded_prompt"] = expanded_prompt
         return GenerationResult(
             provider="comfyui",
             model_id=request.model_id,
@@ -376,6 +414,8 @@ class ComfyUIProvider:
         # transporte. La detección de GPU se hace después y, si cambia el
         # perfil, se vuelve a resolver el flujo para usar sus pesos.
         flow = self._resolve_flow(request)  # M1: id validado antes de tocar transporte.
+        if source_image is None:
+            flow = self._fallback_without_source(flow)
         self._validate_flow(flow, request, source_image)
 
         seed = request.params.get("seed")
@@ -393,6 +433,8 @@ class ComfyUIProvider:
         base_url = await self._transport.ensure()
         if self._weight_profile == "auto" and await self.refresh_profile():
             flow = self._resolve_flow(request)
+            if source_image is None:
+                flow = self._fallback_without_source(flow)
             # El fallback del perfil puede cambiar el tipo de flujo (p. ej. un
             # Ágil Edit guardado en una T4 cae a Grok Style T2I): revalidar
             # evita ignorar la foto o exigirla de más.
@@ -405,16 +447,38 @@ class ComfyUIProvider:
                 flow.id,
                 flow.seed_nodes,
             )
-        graph = render(flow, request.prompt, lambda: seed)
-        # LoRAs extra del usuario: se apilan sobre la copia del request (la
-        # plantilla no se modifica). Un grafo sin cadena de modelo se rechaza
-        # antes de encolar en vez de correr sin el LoRA en silencio.
+        # PE: solo se apaga si el usuario lo desactivó Y el flujo lo declara.
+        # Un params sin la clave (bots/tests viejos) mantiene el default ON.
+        prompt_expander = request.params.get("prompt_expander", True) is not False
         # El stack se selecciona por el id del flujo RESUELTO, no por el pedido:
         # si el perfil de GPU obligó a caer al flujo default, se aplica el stack
         # de ese flujo (o ninguno), nunca el de un flujo distinto.
         stacks = request.params.get("lora_stacks")
         raw_stack = stacks.get(flow.id) if isinstance(stacks, Mapping) else None
         loras = parse_lora_stack(raw_stack)
+        # Flujos de pocos pasos: si el stack incluye un LoRA turbo declarado en
+        # ``_meta.lora_steps``, sus pasos reemplazan al default del flujo.
+        steps = steps_for_loras(flow, (entry.name for entry in loras))
+        graph = render(
+            flow,
+            request.prompt,
+            lambda: seed,
+            prompt_expander=prompt_expander,
+            steps=steps,
+        )
+        if not prompt_expander and flow.prompt_expander_node:
+            logger.info(
+                "ComfyUI flow %s: prompt expander disabled by user", flow.id
+            )
+        if steps is not None:
+            logger.info(
+                "ComfyUI flow %s: %d steps selected by the LoRA stack",
+                flow.id,
+                steps,
+            )
+        # LoRAs extra del usuario: se apilan sobre la copia del request (la
+        # plantilla no se modifica). Un grafo sin cadena de modelo se rechaza
+        # antes de encolar en vez de correr sin el LoRA en silencio.
         if loras:
             try:
                 graph = apply_lora_stack(
@@ -442,18 +506,31 @@ class ComfyUIProvider:
             if source_image is not None:
                 graph = await self._inject_source_image(client, flow, graph, source_image)
             prompt_id = await client.run_workflow(graph, timeout=run_timeout)
-            refs = self._collect_media(await client.history(prompt_id), flow)
+            history = await client.history(prompt_id)
+            refs = self._collect_media(history, flow)
             if not refs:
                 raise ProviderUnavailableError(
                     _NO_IMAGE_RETURNED_MSG, user_message=_NO_IMAGE_RETURNED_MSG
                 )
             locals_ = await self._download_outputs(client, refs, flow.media_type)
+            # The effective prompt only differs from the user's when the PE
+            # rewrote the caption; skip it when the PE is off or the flow has
+            # no text node, so the user prompt is not duplicated.
+            expanded_prompt = (
+                self._collect_prompt_text(history, flow)
+                if prompt_expander and flow.prompt_expander_node
+                else None
+            )
+            if expanded_prompt == request.prompt:
+                expanded_prompt = None
         finally:
             close = getattr(client, "aclose", None)
             if close is not None:
                 await close()
         return self._build_result(
-            request, flow, locals_, seed=seed if seed_nodes and len(seed_nodes) == len(flow.seed_nodes) else None
+            request, flow, locals_,
+            seed=seed if seed_nodes and len(seed_nodes) == len(flow.seed_nodes) else None,
+            expanded_prompt=expanded_prompt,
         )
 
 
@@ -506,3 +583,25 @@ class ComfyUIProvider:
                             }
                         )
         return refs
+
+    @staticmethod
+    def _collect_prompt_text(history: dict, flow: Flow) -> str | None:
+        """Effective prompt published by the flow (``prompt_text_node``).
+
+        ComfyUI exposes a node's ``ui.text`` as a list inside ``/history`` →
+        ``outputs[<node>]["text"][0]``. MiniMax flows point that node at the
+        text feeding the positive conditioning, so with the PE on it is the
+        ``expanded_caption`` produced by Qwen.
+        """
+        node_id = flow.prompt_text_node
+        if not node_id:
+            return None
+        entry = next(iter((history or {}).values()), {}) or {}
+        node_out = (entry.get("outputs") or {}).get(node_id) or {}
+        text = node_out.get("text")
+        if isinstance(text, (list, tuple)):
+            text = text[0] if text else None
+        if not isinstance(text, str):
+            return None
+        text = text.strip()
+        return text or None

@@ -15,16 +15,68 @@ puede evolucionar. `D8_COMMANDS` debe seguir vacío (ningún flujo degradado).
 
 - Arquitectura objetivo (capas, contratos, decisiones): `docs/SPEC_REFACTOR.md`.
 - Estado de producto y flujos operativos: `docs/PRODUCT_STATUS.md`.
+- Entorno de producción en contenedores y operación: `docs/CONTENEDORES.md`.
 - Avance del slice ComfyUI HTTP/WS: `docs/comfyui/AVANCE_VAST_HTTP.md`.
 - Runtime ComfyUI actual (Colab + A100 80 GB): `docs/comfyui/INVENTARIO_BOX_COLAB.md`.
   `docs/comfyui/INVENTARIO_BOX_VAST.md` queda como receta histórica del box Vast.
 
-## Cómo correrlo
+## Entorno de producción en contenedores
+
+**Desde el corte del 2026-12-17 16:07 UTC, producción corre en Docker**, no en systemd.
+La fuente de verdad de la configuración es `/home/ubuntu/stacks/grokv2/compose.yaml` y
+el repo del host es `/home/ubuntu/repos/grokV2` (rama `master`).
+
+- Stack: `/home/ubuntu/stacks/grokv2/`; servicio `bot`; contenedor `grokv2-bot`; imagen
+  `grokv2-bot:${IMAGE_TAG:-local}` sobre `ubuntu:26.04` fijada por digest, con Python
+  3.14.4 del sistema, venv `/opt/venv` editable `.[dev]` y comando `/opt/venv/bin/grokbot`.
+- Red: `network_mode: host` para reutilizar el túnel SSH `colab-comfy` en
+  `127.0.0.1:8188` (modo directo). Sin puertos publicados (polling). No cambies a
+  `bridge` sin resolver el acceso al túnel.
+- Datos: `data/` y `tmp/` son bind mounts en las mismas rutas absolutas del host; no
+  hubo migración de datos. Los secretos de producción viven en
+  `/home/ubuntu/stacks/grokv2/secrets/` y se montan en `/run/secrets`; `entrypoint.sh`
+  los exporta. No leas, imprimas ni cites `.env`, `app.env` ni `secrets/`.
+- El servicio systemd del host `grok-bot.service` quedó **`inactive` y `disabled`**.
+  **Nunca ejecutes el contenedor y el servicio systemd/host a la vez** (doble polling
+  `409` en Telegram; doble sesión de Colab `429`). No reactives `grok-bot.service` salvo
+  el rollback de emergencia documentado en `docs/CONTENEDORES.md`, con aprobación
+  explícita.
+- Operación de solo lectura con `/home/ubuntu/stacks/scripts/stackctl`:
+  `stackctl ps grokv2`, `stackctl health grokv2`, `stackctl logs grokv2 bot`.
+  Reiniciar (`stackctl restart grokv2 bot --yes`), detener, levantar o desplegar es una
+  operación mutante y requiere aprobación explícita. Prohibido `docker compose down`,
+  `down -v`, `docker volume rm`, `docker rm -f` y `prune`.
+- El healthcheck solo comprueba que el proceso `grokbot` siga vivo en `/proc/*/cmdline`;
+  **no verifica Telegram**. La verificación funcional es el log
+  `grokbot listo ... Modo: polling` y una interacción real en Telegram.
+- Despliegue versionado: `/home/ubuntu/stacks/scripts/deploy.sh grokv2 [--tag <version>] [--skip-build] [--dry-run]`
+  (con aprobación; sin PostgreSQL, omite backup previo; tag por defecto
+  `YYYYMMDD-<shortsha>`; healthcheck, smoke y rollback automático a
+  `.last_successful_tag`). El código vive en la imagen: un `restart` no aplica cambios
+  nuevos; hay que reconstruir/desplegar.
+- Auto-deploy: un `push` a `master` dispara webhook de GitHub → Komodo Action
+  `autodeploy` → `autodeploy.sh grokv2` → `git fetch` + `merge --ff-only` →
+  `deploy.sh grokv2`. Si hay cambios locales sin commit en archivos versionados, aborta
+  sin tocar producción y avisa por Telegram. Pausa con `ENABLED_STACKS` en
+  `/home/ubuntu/stacks/scripts/autodeploy.conf`. Cada cambio se commitea y se
+  pushea a `master`; deja el repo limpio antes de empujar.
+- Validaciones: `/home/ubuntu/stacks/scripts/check-all.sh` (compose config, permisos de
+  secretos y `pytest` en contenedor efímero aislado con `grokv2-bot:local`; 979 tests al
+  corte). Reglas completas en `/home/ubuntu/stacks/AGENTS.md` y detalle en
+  `docs/CONTENEDORES.md`.
+
+## Cómo correrlo (desarrollo local vs contenedor)
+
+### Desarrollo local
+
+Estos pasos son para desarrollo y pruebas **locales**, no para producción. No ejecutes
+el bot local con credenciales de producción ni mientras el contenedor `grokv2-bot` esté
+corriendo (doble polling / doble sesión de Colab).
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-cp .env.example .env     # y completar credenciales
+cp .env.example .env     # y completar credenciales de desarrollo
 grokbot                   # console script → polling; sin webhook
 ```
 
@@ -35,10 +87,20 @@ grokbot                   # console script → polling; sin webhook
   (CSV de IDs), `GROK_DATA_DIR`.
 - `data/` (runtime JSON) y `tmp/` están en `.gitignore`; el `data_dir` default es
   `./data` relativo al cwd → correr desde la raíz del repo o setear `GROK_DATA_DIR`
-  absoluto en deploy.
+  absoluto en deploy. En producción el contenedor monta `data/` y `tmp/` en las mismas
+  rutas y el stack define `GROK_DATA_DIR`; usa un `GROK_DATA_DIR` temporal para pruebas
+  locales que no quieran compartir datos con producción.
 - Boot: `load_dotenv` → `Settings` fail-fast (pydantic) → `build_deps` (lanza
   `ValueError` si el token está vacío) → `assemble_dispatcher` → `start_polling`.
-- Tests: `.venv/bin/pytest` (suite completa; hoy **828 passed**).
+- Tests: `.venv/bin/pytest` (suite completa; **979 passed** al corte del 2026-12-17 en
+  contenedor aislado).
+
+### Contenedor (producción)
+
+No levantado desde el repo local: lo administra `/home/ubuntu/stacks/grokv2/` con
+`stackctl`, `deploy.sh` y el auto-deploy de Komodo. Consulta
+[`docs/CONTENEDORES.md`](docs/CONTENEDORES.md) para operación, mounts, secretos,
+verificación funcional, despliegue y rollback de emergencia a systemd.
 
 ## Estructura del repo
 

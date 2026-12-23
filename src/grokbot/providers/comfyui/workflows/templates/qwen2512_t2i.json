@@ -1,0 +1,153 @@
+{
+ "1": {
+  "class_type": "UNETLoader",
+  "inputs": {
+   "unet_name": "qwen_image_2512_fp8_e4m3fn.safetensors",
+   "weight_dtype": "default"
+  }
+ },
+ "2": {
+  "class_type": "CLIPLoader",
+  "inputs": {
+   "clip_name": "qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+   "type": "qwen_image",
+   "device": "default"
+  }
+ },
+ "3": {
+  "class_type": "VAELoader",
+  "inputs": {
+   "vae_name": "qwen_image_vae.safetensors"
+  }
+ },
+ "4": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "",
+   "clip": [
+    "2",
+    0
+   ]
+  }
+ },
+ "5": {
+  "class_type": "CLIPTextEncode",
+  "inputs": {
+   "text": "plastic skin, airbrushed, waxy skin, over-sharpened, cgi, deformed hands, extra fingers, watermark, text",
+   "clip": [
+    "2",
+    0
+   ]
+  }
+ },
+ "6": {
+  "class_type": "EmptyLatentImage",
+  "inputs": {
+   "width": [
+    "7",
+    0
+   ],
+   "height": [
+    "7",
+    1
+   ],
+   "batch_size": 1
+  }
+ },
+ "7": {
+  "class_type": "ResolutionSelector",
+  "inputs": {
+   "aspect_ratio": "9:16 (Portrait Widescreen)",
+   "megapixels": 2.0,
+   "multiple": 8
+  }
+ },
+ "8": {
+  "class_type": "ModelSamplingAuraFlow",
+  "inputs": {
+   "shift": 3.1,
+   "model": [
+    "12",
+    0
+   ]
+  }
+ },
+ "9": {
+  "class_type": "KSampler",
+  "inputs": {
+   "seed": 0,
+   "steps": 4,
+   "cfg": 1.0,
+   "sampler_name": "euler",
+   "scheduler": "simple",
+   "denoise": 1,
+   "model": [
+    "8",
+    0
+   ],
+   "positive": [
+    "4",
+    0
+   ],
+   "negative": [
+    "5",
+    0
+   ],
+   "latent_image": [
+    "6",
+    0
+   ]
+  }
+ },
+ "10": {
+  "class_type": "VAEDecode",
+  "inputs": {
+   "samples": [
+    "9",
+    0
+   ],
+   "vae": [
+    "3",
+    0
+   ]
+  }
+ },
+ "11": {
+  "class_type": "SaveImage",
+  "inputs": {
+   "filename_prefix": "grokbot/comfyui",
+   "images": [
+    "10",
+    0
+   ]
+  }
+ },
+ "12": {
+  "class_type": "LoraLoaderModelOnly",
+  "inputs": {
+   "lora_name": "Qwen-Image-2512-Lightning-4steps-V1.0-bf16.safetensors",
+   "strength_model": 1.0,
+   "model": [
+    "1",
+    0
+   ]
+  }
+ },
+ "_meta": {
+  "id": "qwen2512_t2i",
+  "name": "Qwen 2512",
+  "media_type": "image",
+  "positive_node": "4",
+  "positive_input": "text",
+  "negative_node": "5",
+  "seed_nodes": [
+   "9"
+  ],
+  "save_nodes": [
+   "11"
+  ],
+  "supports_source": false,
+  "timeout": 900,
+  "source": "Qwen-Image-2512 fp8_e4m3fn (UNETLoader) + Qwen-Image-2512-Lightning-4steps-V1.0-bf16 fija (LoraLoaderModelOnly strength 1.0) + Qwen2.5-VL-7B uncensored bf16 como text encoder, solo texto->imagen. Turbo: 4 pasos, cfg 1.0, euler/simple, ModelSamplingAuraFlow shift 3.1, ResolutionSelector 9:16 a 2 MP (1088x1928). La LoRA turbo es de lightx2v y va montada fija en la plantilla (no se elige desde el stack); encima se pueden apilar LoRAs de usuario (el provider las inyecta antes del sampler)."
+ }
+}

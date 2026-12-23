@@ -27,11 +27,31 @@
 >
 > **Update 2026-11-07 — set Krea en fp8 y Dirty\* retirados:** todos los flujos Krea
 > comparten `krea2_turbo_fp8_scaled` + `qwen3vl_4b_fp8_scaled` + `qwen_image_vae`
-> (incluidos los `*_hq` y `grok_edit`) para no cargar dos copias del mismo peso al
+> (incluidos los `*_hq` y `agil_solo_edit`) para no cargar dos copias del mismo peso al
 > cambiar de flujo. `agil_moody` / `agil_moody_hq` conservan su UNET Moody y comparten
 > el TE. Los flujos Dirty\* y `ohwx_dirty_edit` se retiran temporalmente: ids fuera de
 > `COMFYUI_FLOWS` y templates en `workflows/templates/_disabled/`. Detalle de producto:
 > `docs/PRODUCT_STATUS.md` §2.
+>
+> **Update 2026-11-16 — menú ágil consolidado:** `grok_edit` se sustituye por
+> `agil_solo_edit` («Ágil Solo Edit»), el mismo grafo krea2edit **sin** las LoRAs
+> `grokstyle`/NSFW y con `krea2_identity_edit_v2` + `er_sde/simple`. `grok_style`,
+> `agil_nsfw`, `agil_edit_nsfw`, `agil_edit_qwen`, `grok_style_hq`, `agil_nsfw_hq` y
+> `grok_edit_hq` salen del catálogo (templates a `_disabled/`); `agil_edit_hq` se conserva.
+> Nuevo `COMFYUI_MENU_FLOWS` (CSV) para acotar el menú por box sin tocar el perfil.
+>
+> **Update 2026-11-20 — vuelve Ágil Edit NSFW (Qwen):** `agil_edit_nsfw` regresa al
+> catálogo como «Ágil Edit NSFW (Qwen)» junto a `agil_solo_edit` (Krea), con su checkpoint
+> `Qwen-Rapid-AIO-NSFW-v23` de nuevo en los perfiles `a100`/`l4` y en
+> `provision_vast_box.sh`; `t4` no lo ofrece (25 GB no caben en 16 GB).
+>
+> **Update 2026-11-30 — edición Krea más rápida:** `agil_solo_edit`, `agil_moody_edit`
+> y `agil_general_edit` reescalan la fuente a 1024 px de alto (`ResizeImageMaskNode` +
+> `GetImageSize`) y derivan de ella el latente objetivo (aspecto de la fuente) en vez de
+> forzar 9:16 @ 1 MP; los dos primeros bajan a 8 pasos. El perfil `t4` pasa a
+> `krea2_turbo_fp8_scaled`: el GGUF Q4 de Krea era más lento (242 s vs 190 s con el mismo
+> grafo) por el dequant por capa. Detalle:
+> `docs/PRODUCT_STATUS.md` §2 y `docs/comfyui/PERFILES_GPU.md`.
 
 # ComfyUI en grokV2 — integración por API HTTP/WS (avance y estado)
 
@@ -94,7 +114,7 @@ Componentes (bajo `src/grokbot/providers/comfyui/`):
 | `transport.py` | `SshLocalForward`: abre/mantiene `ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>` al box. `ensure()/restart()/close()`; spawner inyectable (tests). No ejecuta comandos remotos. |
 | `client.py` | `ComfyApiClient` (aiohttp): `enqueue`, `run_workflow` (fin por WS con match de `prompt_id` y fallback a `/history`; deadline único), `history`, `view` (acepta MP4), `upload_image`, `health`, `object_info`. Errores tipados de `providers/base.py`. Sesión y fuente WS inyectables. |
 | `workflows/resolver.py` | Registro de **flujos** por id: `flows()`/`get_flow(id)` → `Flow` (grafo limpio + nodos prompt/seed/save + `supports_source`), descubriendo los `templates/*.json`. `render()` copia el grafo (sin `_meta`) y parchea prompt + seeds. |
-| `workflows/templates/*.json` | Workflows API-format versionados, **self-describables** (`_meta`: id, name, media_type, nodos a parchear). Hoy `krea2_t2i.json` = flujo `grok_style`. |
+| `workflows/templates/*.json` | Workflows API-format versionados, **self-describables** (`_meta`: id, name, media_type, nodos a parchear). Hoy `agil_solo.json` = flujo `agil_solo` y `agil_solo_edit.json` = `agil_solo_edit`. |
 | `provider.py` | `ComfyUIProvider` (implements `ImageProvider`/`VideoProvider`): valida el **id de flujo** (M1), resuelve el flujo, corre y descarga a `tmp/comfyui`, normaliza a `GenerationResult`. |
 
 Detalles del flujo por generación:
@@ -152,8 +172,9 @@ Con el flujo **Grok Style** (`krea2_t2i.json`, txt2img, 2 pasadas + upscale + `S
 
 - El camino SSH (`ssh_client.py`, `gen_comfy.py`) se eliminó del árbol; exports y
   `main.py` apuntan al provider HTTP.
-- **ComfyUI se configura por flujos** (hoy `grok_style`/Grok Style, `donut_face`/Donut
-  Face, `agil_solo`/Ágil solo y `agil_nsfw`/Ágil NSFW): el `/config` lista los flujos por
+- **ComfyUI se configura por flujos** (hoy `agil_solo`/Ágil solo, `agil_solo_edit`/Ágil
+  Solo Edit, `agil_moody`/Ágil Moody y sus `*_hq`, más los legacy/ocultos): el `/config`
+  lista los flujos por
   nombre; el catálogo legacy de modelo/LoRA (qwen,
   krea2_raw/moody, wan_i2v, LoRAs, refine) salió de la UI y de la validación — las sesiones
   viejas se auto-normalizan al flujo default al cargar.
@@ -171,10 +192,35 @@ directa no se toca). Contrato:
    `workflows/templates/<id>.json` con su modelo/LoRA **horneados** en los nodos y una
    clave `_meta`: id, name, media_type, positive_node, **positive_input** (default
    `"text"`; p. ej. `"prompt"` si el nodo es un Wildcard Processor), negative_node,
-   seed_nodes, save_nodes, supports_source, **requires_source** y **timeout** (override del
+   seed_nodes, save_nodes, supports_source, **requires_source**, **prompt_expander_node**,
+   **prompt_text_node**, **steps_node**, **lora_steps** y **timeout** (override del
    default por media).
    - `supports_source: true` + `source_node`/`source_input` = el flujo **admite** foto (el
      provider la sube y parchea ese nodo).
+   - `prompt_expander_node` = id del nodo booleano que enciende/apaga el expansor de prompt
+     (PE). El usuario puede apagarlo por flujo desde `/config` (🧠 Expansor de prompt):
+     `render(prompt_expander=False)` escribe `false` en ese nodo y el grafo usa el prompt
+     crudo. Un flujo sin la clave no muestra el toggle y no ejecuta ningún PE.
+   - `prompt_text_node` = id del nodo cuyo output de texto publica el prompt **efectivo**
+     que consumió el grafo (los flujos MiniMax apuntan al `PreviewAny` que alimenta la
+     condicional positiva). El provider lo lee de `/history` →
+     `outputs[<nodo>]["text"][0]` y, con el PE encendido y el texto distinto del prompt
+     del usuario, lo expone en `meta["expanded_prompt"]`; la capa Telegram lo manda en
+     un mensaje aparte (chunks de 4096, sin truncar). Un flujo sin la clave no expone
+     texto final.
+  - `steps_node` + `lora_steps` = pasos ajustables desde el **stack de LoRAs** del
+     usuario. `steps_node` apunta a un nodo con input entero `value` cableado a los
+     pasos del sampler (p. ej. `PrimitiveInt` → `BasicScheduler.steps`) y `lora_steps`
+     mapea **nombre de archivo de LoRA → pasos** (los turbo 4-step/8-step de MiniMax H3
+     Video). Si el stack del flujo incluye uno de esos LoRAs, `steps_for_loras` devuelve
+     sus pasos y `render(steps=...)` reescribe el nodo; el LoRA se inyecta como
+     cualquier otro del stack (no se hornea). Sin un LoRA del mapa, el flujo usa el
+     entero horneado en `steps_node`. Un flujo sin la clave no expone pasos.
+   - El PE de referencia de MiniMax H3 Imagen es
+     `p-h3-image_prompt_upsampler_heretic_w4a8.safetensors` (Qwen3.5-9B heretic en
+     `text_encoders/`); sus prompts (sistema y tarea) llevan la dirección erótica del
+     bot (adultos 25+, sin menores ni personas reales). Cambiar de PE = ajustar el
+     `clip_name` del `CLIPLoader` y declarar el peso en los perfiles.
    - `requires_source: true` = el flujo **exige** foto. Sin foto el grafo correría con el
      placeholder horneado (`example.png`, que existe en el `input/` del box) y devolvería un
      resultado incorrecto **en silencio**; el provider lo rechaza con mensaje user-safe. Van
@@ -184,7 +230,7 @@ directa no se toca). Contrato:
      [REMOTE_API_WORKFLOWS.md](./REMOTE_API_WORKFLOWS.md)): tras tocar cualquier flag hay que
      **desplegarlo**, no basta con el template del repo.
 2. Registrar el flujo en `domain/user_config.COMFYUI_FLOWS`:
-   `(("grok_style", "Grok Style"), ("<id>", "<Nombre>"))`. El id entra a
+   `(("agil_solo", "Ágil solo"), ("<id>", "<Nombre>"))`. El id entra a
    `VALID_COMFYUI_MODELS` (validación/normalización) y la UI lo lista por `name`.
 3. Los **LoRAs extra del usuario** no se declaran en el `_meta`. El provider
    descubre el ancla —el MODEL que consume el sampler principal— y apila
