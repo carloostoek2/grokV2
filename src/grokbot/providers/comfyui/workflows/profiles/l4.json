@@ -17,6 +17,9 @@
   "minimax_h3_t2i",
   "qwen2512_t2i"
  ],
+ "min_vram_gb": {
+  "agil_edit_nsfw": 28
+ },
  "substitutions": {
   "qwen_image_edit_2511_fp8mixed.safetensors": "qwen_image_edit_2511_bf16.safetensors",
   "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"

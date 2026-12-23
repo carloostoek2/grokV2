@@ -389,7 +389,15 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   `agil_solo_edit`. Detalle en `docs/comfyui/PERFILES_GPU.md`.
 - **MiniMax H3 (`minimax_h3_i2v`, 2026-10-04, commit directo `f6bbae3`)**: se registra en
   `COMFYUI_FLOWS` como flujo de video (también en `COMFY_VIDEO_MODELS`). Desde `737944c`
-  quedó en `COMFYUI_MENU_HIDDEN_FLOWS`; hoy vuelve a estar visible en `/config`.
+  quedó en `COMFYUI_MENU_HIDDEN_FLOWS`; desde `18bc56c` tiene plantilla y vuelve a estar
+  visible en `/config`, y solo el perfil `a100` lo incluye (`l4` y `t4` no lo ofrecen).
+- **Alcance actual**: **22 flujos registrados** en `COMFYUI_FLOWS`; el menú depende del
+  perfil de GPU: **13 visibles en `a100`** (catálogo completo menos ocultos; incluye
+  MiniMax H3), **11 en una L4 de 24 GB** y **12 en tarjetas `l4` con 28 GB o más**
+  (`agil_edit_nsfw`, desde `237b0fc`, condicionado por `min_vram_gb`) y **7 en `t4`**;
+  el resto son legacy/ocultos (`COMFYUI_MENU_HIDDEN_FLOWS`). Salud real de cada flujo y
+  pesos instalados:
+  `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
 - **Menú ágil consolidado + Ágil Solo Edit (2026-11-16)**: `grok_edit` se reemplaza por
   **`agil_solo_edit`** («Ágil Solo Edit»): mismo grafo krea2edit que corría Grok Style Edit,
   pero **sin la LoRA `grokstyle` ni la NSFW**, solo `krea2_identity_edit_v2`; sampler
@@ -439,14 +447,6 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   Los tres pesos nuevos están en `weights` de los perfiles **`a100` y `l4`** (HF
   `Comfy-Org/MiniMax-H3-Image`); en L4 el grafo descarga/offloadea pesos y va lento,
   lo cual se acepta.
-- **Alcance actual**: **18 flujos registrados** en `COMFYUI_FLOWS`; el menú depende del
-  perfil de GPU: **9 visibles en `a100`** (Ágil solo, Ágil Solo Edit, Ágil Edit NSFW
-  (Qwen), Ágil Moody, 3 `*_hq`, MiniMax H3 Video y MiniMax H3 Imagen) y **8 visibles
-  en `l4`** (los mismos ágiles + MiniMax H3 Imagen), con los perfiles declarando 10
-  y 9 flujos respectivamente; **2 en `t4`**. El resto son legacy/ocultos
-  (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cada
-  flujo y pesos instalados:
-  `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
 - **MiniMax H3 Video turbo por LoRA (2026-11-28)**: `minimax_h3_i2v` se reemplaza por
   el grafo nuevo (i2v 9:16 @ 0.4 MP, ~6 s @24fps con audio nativo) que **ya no hornea
   el turbo**. Por defecto corre con el UNET `minimax_h3_fl2va_pruned_int8_convrot` a
