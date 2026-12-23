@@ -1,5 +1,21 @@
 # AGENTS.md
 
+## Flujo de ramas (obligatorio)
+
+Doc completo: `/home/ubuntu/stacks/FLUJO_RAMAS.md`.
+
+- `dev` es la rama de integración. Cada cambio va en su propia rama desde `dev`
+  (`feat/…`, `fix/…`, `docs/…`, `chore/…`, `refactor/…`), commit convencional,
+  push de ESA rama y PR contra `dev` (squash merge).
+- Prohibido pushear directo a `dev` o a `master`: GitHub lo rechaza (rama
+  protegida) y el hook local `pre-push` lo bloquea. No trabajes en `master`.
+- `master` es producción: solo entra por PR `dev` → `master` (release, merge
+  commit); ese merge dispara el auto-deploy. Hotfix: rama desde `master`, PR a
+  `master`, y back-merge a `dev`.
+- Antes de mergear un PR: CI verde y revisión registrada en el PR con veredicto
+  (en Claude Code, `/revisar-pr`). Herramientas: `scripts/nueva-rama.sh`,
+  `scripts/cerrar-pr.sh` en `/home/ubuntu/stacks/scripts/`.
+
 ## Qué es este proyecto
 
 **grokbot (@grokV2)** — bot de Telegram que genera/edita imagen y video con varios
@@ -62,6 +78,7 @@ el repo del host es `/home/ubuntu/repos/grokV2` (rama `master`).
   cada cambio sale en una rama propia desde `dev` y termina en commit + PR contra
   `dev` (no se pushea directo a `dev` ni a `master`). `master` solo recibe merges
   de `dev` (que disparan el auto-deploy); deja el repo limpio antes de empujar.
+  Flujo completo en `/home/ubuntu/stacks/FLUJO_RAMAS.md`.
 - Validaciones: `/home/ubuntu/stacks/scripts/check-all.sh` (compose config, permisos de
   secretos y `pytest` en contenedor efímero aislado con `grokv2-bot:local`; 979 tests al
   corte). Reglas completas en `/home/ubuntu/stacks/AGENTS.md` y detalle en
