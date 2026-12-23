@@ -35,9 +35,9 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 12 |
-| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 11 (con Rapid AIO y MiniMax H3 imagen) |
-| `t4` | T4 16 GB | fp8 13,14 GB (staged) | no | 5: `agil_solo`, `agil_solo_edit`, `agil_general_edit`, `agil_moody`, `agil_moody_edit` |
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 14 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 13 (con Rapid AIO, MiniMax H3 imagen y Qwen 2512) |
+| `t4` | T4 16 GB | fp8 13,14 GB (staged) | fp8mixed 20,53 GB | 7: los 5 Krea/Moody + `agil_edit_qwen` y `qwen2512_t2i` |
 
 `agil_general_edit` (2026-11-30) usa la segunda LoRA del autor, `krea2_general_edit_v2`
 (1,83 GB): fondos, objetos, ropa y restyle con `ref_boost` 4 y 8 pasos. Las poses y la
@@ -117,14 +117,18 @@ del workflow del autor (fuente a 1024 px de alto y latente de su tamaño; los do
 8 pasos, General ya los tenía): el flujo del autor corre en 71–115 s y el bot a 1 MP/10
 pasos tardaba 185–192 s. La medición del bot ya con la geometría nueva queda pendiente.
 
-Qwen Edit en T4 funciona pero no es práctico; por eso `t4` no lo incluye. En L4
-el mismo GGUF no necesita descargar a RAM y debería bajar a ~2–4 min.
+Desde 2026-12-23 `t4` también expone los dos flujos de Qwen en **fp8**:
+`agil_edit_qwen` (Qwen-Image-Edit-2511 `fp8mixed`, 20,53 GB) y `qwen2512_t2i`
+(Qwen-Image-2512 `fp8_e4m3fn`, 20,43 GB), con el text encoder Qwen2.5-VL-7B
+uncensored bf16 compartido y las LoRAs Lightning de 4 pasos. Con 16 GB de VRAM
+ComfyUI descarga a RAM/offload, así que van lentos (como MiniMax en L4); se
+incluyen a propósito para poder generar y editar con Qwen desde la T4.
 
 Desde el 2026-11-24 `l4` también expone `minimax_h3_image` y su hermano T2I
 (`minimax_h3_t2i`): cargan ~45 GB de pesos (UNET 21 GB + TE Qwen3VL-32B 15,7 GB +
 PE Qwen3.5 9B heretic 7,46 GB + VAE) en 24 GB de VRAM, así que ComfyUI offloadea y el
-flujo va lento; se acepta ese coste. Cualquier flujo de perfiles: `a100` 12,
-`l4` 11, `t4` 5.
+flujo va lento; se acepta ese coste. Cualquier flujo de perfiles: `a100` 14,
+`l4` 13, `t4` 7.
 
 ## Cómo añadir o cambiar un peso
 

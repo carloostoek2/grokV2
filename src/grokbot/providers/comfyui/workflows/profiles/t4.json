@@ -7,7 +7,9 @@
     "agil_solo_edit",
     "agil_general_edit",
     "agil_moody",
-    "agil_moody_edit"
+    "agil_moody_edit",
+    "agil_edit_qwen",
+    "qwen2512_t2i"
   ],
   "substitutions": {
     "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors": "moodyKrea2Mix_v70_Q4_0.gguf",
@@ -67,12 +69,50 @@
       "url": "https://civitai.com/api/download/models/3084537",
       "auth": "civitai",
       "min_size": 228587720
+    },
+    {
+      "path": "diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors",
+      "auth": "none",
+      "min_size": 20000000000
+    },
+    {
+      "path": "text_encoders/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+      "url": "https://huggingface.co/martossien/qwen_2.5_vl_7b_uncensored_comfy_ready/resolve/main/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+      "auth": "none",
+      "min_size": 16000000000
+    },
+    {
+      "path": "loras/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+      "url": "https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+      "auth": "none",
+      "min_size": 700000000
+    },
+    {
+      "path": "diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_2512_fp8_e4m3fn.safetensors",
+      "auth": "none",
+      "min_size": 20000000000
+    },
+    {
+      "path": "loras/Qwen-Image-2512-Lightning-4steps-V1.0-bf16.safetensors",
+      "url": "https://huggingface.co/lightx2v/Qwen-Image-2512-Lightning/resolve/main/Qwen-Image-2512-Lightning-4steps-V1.0-bf16.safetensors",
+      "auth": "none",
+      "min_size": 800000000
     }
   ],
   "symlinks": [
     [
       "clip/qwen3vl_4b_fp8_scaled.safetensors",
       "../text_encoders/qwen3vl_4b_fp8_scaled.safetensors"
+    ],
+    [
+      "clip/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+      "../text_encoders/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors"
+    ],
+    [
+      "unet/qwen_image_edit_2511_fp8mixed.safetensors",
+      "../diffusion_models/qwen_image_edit_2511_fp8mixed.safetensors"
     ],
     [
       "unet/moodyKrea2Mix_v70_Q4_0.gguf",

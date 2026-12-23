@@ -73,6 +73,19 @@ def test_t4_usa_krea_fp8_y_moody_gguf():
     assert moody["inputs"] == {"unet_name": "moodyKrea2Mix_v70_Q4_0.gguf"}
 
 
+def test_t4_expone_qwen_edicion_y_generacion_en_fp8():
+    """T4 suma Qwen Edit (fp8mixed) y Qwen 2512 texto→imagen (fp8_e4m3fn)."""
+    assert "agil_edit_qwen" in PROFILES["t4"].flows
+    assert "qwen2512_t2i" in PROFILES["t4"].flows
+    graphs = flow_graphs(PROFILES["t4"])
+    edit = _unet_nodes(graphs["agil_edit_qwen"])[0]
+    assert edit["class_type"] == "UNETLoader"
+    assert edit["inputs"]["unet_name"] == "qwen_image_edit_2511_fp8mixed.safetensors"
+    t2i = _unet_nodes(graphs["qwen2512_t2i"])[0]
+    assert t2i["class_type"] == "UNETLoader"
+    assert t2i["inputs"]["unet_name"] == "qwen_image_2512_fp8_e4m3fn.safetensors"
+
+
 def test_l4_usa_qwen_edit_bf16_y_krea_en_fp8():
     graphs = flow_graphs(PROFILES["l4"])
     qwen = _unet_nodes(graphs["agil_edit_hq"])[0]
