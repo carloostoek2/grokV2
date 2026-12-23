@@ -658,3 +658,74 @@ async def test_generate_uses_the_resolved_flow_stack_not_the_requested_one(tmp_p
         "hq_only.safetensors" not in str(node)
         for node in graph.values()
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_emits_runtime_metadata_with_baked_and_extra_loras(tmp_path):
+    """result.meta reports resolved flow, profile-adjusted model, LoRAs, and seed_mode."""
+    from grokbot.providers.comfyui.workflows.resolver import set_active_profile
+
+    transport = FakeTransport("box")
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=transport,
+        client_factory=lambda url: calls.append(FakeClient(url)) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 777,
+    )
+    set_active_profile("a100")
+    try:
+        result = await prov.generate(
+            _req(
+                params={
+                    "model": "agil_solo_edit",
+                    "seed": 55,
+                    "seed_mode": "fixed",
+                    "lora_stacks": {
+                        "agil_solo_edit": [
+                            {"name": "user_extra.safetensors", "strength": 0.8}
+                        ]
+                    },
+                }
+            ),
+            source_image=PNG_1x1,
+        )
+    finally:
+        set_active_profile(None)
+
+    assert result.meta["flow_id"] == "agil_solo_edit"
+    assert result.meta["flow_name"] == "Ágil Solo Edit"
+    # A100 profile substitutes krea2_turbo_fp8_scaled -> bf16.
+    assert result.meta["model_name"] == "krea2_turbo_bf16.safetensors"
+    assert result.meta["loras"] == [
+        {
+            "name": "krea2_identity_edit_v2.safetensors",
+            "strength": 1.0,
+            "extra": False,
+        },
+        {
+            "name": "user_extra.safetensors",
+            "strength": 0.8,
+            "extra": True,
+        },
+    ]
+    assert result.meta["seed"] == 55
+    assert result.meta["seed_mode"] == "fixed"
+
+
+@pytest.mark.asyncio
+async def test_generate_meta_reports_fallback_flow_and_random_seed_mode(tmp_path):
+    """Edit flow without source falls back to text sibling and reports it in meta."""
+    calls: list[FakeClient] = []
+    prov = ComfyUIProvider(
+        "box", 22, transport=FakeTransport("box"),
+        client_factory=lambda url: calls.append(FakeClient(url)) or calls[-1],
+        tmpdir=tmp_path, seed_factory=lambda: 91,
+    )
+
+    result = await prov.generate(_req(params={"model": "agil_solo_edit"}))
+
+    assert result.meta["flow_id"] == "agil_solo"
+    assert result.meta["model_name"] == "krea2_turbo_fp8_scaled.safetensors"
+    assert result.meta["loras"] == []
+    assert result.meta["seed"] == 91
+    assert result.meta["seed_mode"] == "random"

@@ -267,9 +267,13 @@ class RunVariableBatchUseCase:
         family: Family | None = None,
     ) -> AsyncIterator[BatchStarted | ItemStarted | RetryScheduled | ItemResult | ItemFailed | BatchCancelled | BatchSummary | EmptyList | BatchRejected]:
         cfg = self._sessions.get_config(user_id)
+        batch_seed_mode: str | None = None
         if cfg.model == "comfyui" and cfg.comfyui.seed_mode == "batch":
             # Snapshot inmutable: la preferencia persistida no se toca; la
             # semilla sorteada se comparte entre imágenes y reintentos del lote.
+            # Guardamos ``batch_seed_mode`` para que la ficha muestre
+            # «aleatoria por lote» en lugar de «fija».
+            batch_seed_mode = "batch"
             cfg = replace(
                 cfg,
                 comfyui=replace(
@@ -349,6 +353,7 @@ class RunVariableBatchUseCase:
                     source_file_id=source_file_id,
                     allow_shuffle=(strategy.style == "variables"),
                     cfg_override=cfg if use_comfyui else None,
+                    comfy_seed_mode=batch_seed_mode,
                 ):
                     # Terminal del item en vuelo. Paridad grok 2387-2399 / 2736-2741:
                     # si el usuario canceló mientras este item generaba (o durante el
@@ -384,6 +389,7 @@ class RunVariableBatchUseCase:
         source_file_id: str | None,
         allow_shuffle: bool,
         cfg_override: UserConfig | None = None,
+        comfy_seed_mode: str | None = None,
     ) -> AsyncIterator[RetryScheduled | ItemResult | ItemFailed]:
         """Corre el inner GenerateImageUseCase, relaya su progreso y decide el shuffle-retry.
 
@@ -403,6 +409,7 @@ class RunVariableBatchUseCase:
             index=i,
             total=count,
             cfg_override=cfg_override,
+            comfy_seed_mode=comfy_seed_mode,
         ):
             if isinstance(ev, ItemResult):
                 yield ev
@@ -424,6 +431,7 @@ class RunVariableBatchUseCase:
                     index=i,
                     total=count,
                     cfg_override=cfg_override,
+                    comfy_seed_mode=comfy_seed_mode,
                 ):
                     yield ev2
                 return

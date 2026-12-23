@@ -149,39 +149,123 @@ def format_expanded_prompt(prompt: str) -> list[str]:
     return [f"{header}{chunks[0]}", *chunks[1:]] if chunks else []
 
 
-def format_model_caption(
-    model: dict, elapsed_sec: int | None, prompt: str | None = None
-) -> str:
-    """Caption de modelo + tiempo + prompt (bot.py:380-400).
-
-    ComfyUI muestra el **flujo** (``comfyui_model`` = id de flujo → nombre de
-    ``domain.COMFYUI_FLOW_LABELS``); sin fila de LoRA (el LoRA vive en el
-    workflow, no es configurable). Cuando el resultado trae la semilla efectiva
-    (``model["seed"]``, inyectada por el sender para ComfyUI) se añade su fila
-    antes de truncar el prompt.
-    """
-    cm = model.get("comfyui_model")
-    if cm:
-        mlabel = COMFYUI_FLOW_LABELS.get(cm, cm) or "?"
-    else:
-        mlabel = model.get("name", "?")
-    body = (
-        f"<b>Modelo:</b> {escape(mlabel)}\n"
-        f"<b>Tiempo:</b> {format_elapsed(elapsed_sec)}"
-    )
-    seed = model.get("seed")
-    if type(seed) is int:
-        body += f"\n<b>Semilla:</b> {seed}"
-    return append_prompt_to_caption(body, prompt)
+def comfyui_seed_mode_label(mode: str) -> str:
+    """Short human label for a ComfyUI seed policy."""
+    return {
+        "random": "aleatoria por imagen",
+        "batch": "aleatoria por lote",
+        "fixed": "fija",
+    }.get(mode, mode)
 
 
 def comfyui_seed_label(mode: str, seed: int) -> str:
     """Etiqueta corta de la política de semilla (compartida por panel y teclado)."""
     if mode == "fixed":
         return f"fija: {seed}"
-    return {"random": "aleatoria por imagen", "batch": "aleatoria por lote"}.get(
-        mode, mode
+    return comfyui_seed_mode_label(mode)
+
+
+def format_comfyui_loras(loras: object, *, max_len: int = 450) -> str:
+    """Format loaded ComfyUI LoRAs (name, strength, extra) for a Telegram caption.
+
+    Returns ``"ninguna"`` when empty. Truncates cleanly with ``(+N más)`` when
+    the formatted list exceeds ``max_len`` so Telegram's 1024-char caption limit
+    is never breached by long filenames.
+    """
+    if not isinstance(loras, (list, tuple)) or not loras:
+        return "ninguna"
+    parts: list[str] = []
+    for entry in loras:
+        if isinstance(entry, dict):
+            name = entry.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            strength = entry.get("strength", 1.0)
+            strength_str = (
+                f"{round(float(strength), 2):g}"
+                if type(strength) in (int, float)
+                else "1"
+            )
+            extra = bool(entry.get("extra"))
+            suffix = f" ({strength_str}, extra)" if extra else f" ({strength_str})"
+            parts.append(f"{escape(name.strip())}{suffix}")
+        elif isinstance(entry, str) and entry.strip():
+            parts.append(escape(entry.strip()))
+    if not parts:
+        return "ninguna"
+    joined = ", ".join(parts)
+    if len(joined) <= max_len:
+        return joined
+    kept: list[str] = []
+    for idx, part in enumerate(parts):
+        remaining = len(parts) - (idx + 1)
+        tail = f" (+{remaining} más)" if remaining > 0 else ""
+        candidate = ", ".join([*kept, part]) + tail
+        if len(candidate) <= max_len or not kept:
+            kept.append(part)
+        else:
+            break
+    remaining = len(parts) - len(kept)
+    if remaining > 0:
+        return f"{', '.join(kept)} (+{remaining} más)"
+    return ", ".join(kept)
+
+
+def format_model_caption(
+    model: dict,
+    elapsed_sec: int | None,
+    prompt: str | None = None,
+    *,
+    variant: str | None = None,
+) -> str:
+    """Unified result caption for ComfyUI and non-ComfyUI flows.
+
+    ComfyUI renders ``Flujo``, ``Modelo`` (effective filename), ``LoRAs``
+    (baked + extra with strength, or ``ninguna``), ``Semilla`` (with mode when
+    available), and ``Tiempo``. Other providers render ``Modelo`` and ``Tiempo``.
+    """
+    cm = model.get("comfyui_model")
+    flow_name = model.get("flow_name")
+    if cm or flow_name:
+        flow_label = (
+            COMFYUI_FLOW_LABELS.get(cm, flow_name or cm)
+            if cm
+            else str(flow_name or "?")
+        )
+        if variant:
+            flow_label = f"{flow_label} ({variant})"
+        model_file = model.get("model_name")
+        model_text = (
+            escape(model_file)
+            if isinstance(model_file, str) and model_file.strip()
+            else "—"
+        )
+        lines = [
+            f"<b>Flujo:</b> {escape(flow_label)}",
+            f"<b>Modelo:</b> {model_text}",
+            f"<b>LoRAs:</b> {format_comfyui_loras(model.get('loras'))}",
+        ]
+        seed = model.get("seed")
+        if type(seed) is int:
+            seed_mode = model.get("seed_mode")
+            if isinstance(seed_mode, str) and seed_mode:
+                lines.append(
+                    f"<b>Semilla:</b> {seed} ({escape(comfyui_seed_mode_label(seed_mode))})"
+                )
+            else:
+                lines.append(f"<b>Semilla:</b> {seed}")
+        lines.append(f"<b>Tiempo:</b> {format_elapsed(elapsed_sec)}")
+        body = "\n".join(lines)
+        return append_prompt_to_caption(body, prompt)
+
+    mlabel = model.get("name", "?")
+    if variant:
+        mlabel = f"{mlabel} ({variant})"
+    body = (
+        f"<b>Modelo:</b> {escape(mlabel)}\n"
+        f"<b>Tiempo:</b> {format_elapsed(elapsed_sec)}"
     )
+    return append_prompt_to_caption(body, prompt)
 
 
 def format_result_caption(
@@ -193,7 +277,7 @@ def format_result_caption(
 ) -> str:
     """Caption de un resultado generado (bot.py:403-413)."""
     if model is not None:
-        return format_model_caption(model, elapsed_sec, prompt)
+        return format_model_caption(model, elapsed_sec, prompt, variant=variant)
     header = f"<b>{prefix} ({variant}):</b> " if variant else f"<b>{prefix}:</b> "
     return append_prompt_to_caption(f"{header}{format_elapsed(elapsed_sec)}", prompt)
 

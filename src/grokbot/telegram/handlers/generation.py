@@ -594,8 +594,8 @@ async def _process_album_edit(
                         return
                     sent = await make_sender(deps).send_image(
                         ui, ev, "Edit", status_id=status_id,
-                        delete_status=False, owner_uid=uid,
-                        reply_to=anchor_message.message_id,
+                        delete_status=False, caption_model=model,
+                        owner_uid=uid, reply_to=anchor_message.message_id,
                     )
                     if sent is None:
                         # send_image ya editó el status con el error user-safe (R6/M2)
@@ -891,6 +891,7 @@ async def _run_single_image(
         label=label,
         sender=make_sender(deps),
         prefix=prefix,
+        caption_model=model,
         status_id=status_id,
         delete_status=delete_status,
         cancel_text=cancel_text,

@@ -307,8 +307,69 @@ def apply_lora_stack(
     return graph
 
 
+def _donut_stack_loras(inputs: dict) -> list[dict]:
+    """Extract enabled LoRAs from a ``DonutLoRAStack`` node."""
+    found: list[dict] = []
+    for idx in (1, 2, 3):
+        if str(inputs.get(f"switch_{idx}") or "").strip() != "On":
+            continue
+        name = inputs.get(f"lora_name_{idx}")
+        if not isinstance(name, str) or not name.strip() or name.strip() == "None":
+            continue
+        weight = inputs.get(f"model_weight_{idx}", 1.0)
+        strength = float(weight) if type(weight) in (int, float) else 1.0
+        found.append({"name": name.strip(), "strength": strength, "extra": False})
+    return found
+
+
+def extract_loaded_assets(graph: dict) -> tuple[str | None, list[dict]]:
+    """Return ``(primary_model_name, baked_loras)`` from a resolved graph.
+
+    Inspects the graph **after** ``apply_profile`` / ``render`` and **before**
+    ``apply_lora_stack`` so profile substitutions (``bf16``, ``.gguf``) are
+    reflected and user-stacked LoRAs can be appended directly from the request
+    without relying on synthetic node IDs. SeedVR2 upscaler UNETs are ignored
+    when picking the primary diffusion model.
+    """
+    model_name: str | None = None
+    baked_loras: list[dict] = []
+    if not isinstance(graph, dict):
+        return None, baked_loras
+
+    for node in graph.values():
+        if not isinstance(node, dict):
+            continue
+        class_type = str(node.get("class_type") or "")
+        inputs = node.get("inputs")
+        if not isinstance(inputs, dict):
+            continue
+
+        if model_name is None and class_type in _MODEL_LOADER_CLASSES:
+            candidate = inputs.get("unet_name") or inputs.get("ckpt_name")
+            if (
+                isinstance(candidate, str)
+                and candidate.strip()
+                and _SEEDVR_TOKEN not in candidate.lower()
+            ):
+                model_name = candidate.strip()
+
+        if class_type in ("LoraLoader", "LoraLoaderModelOnly"):
+            name = inputs.get("lora_name")
+            if isinstance(name, str) and name.strip():
+                weight = inputs.get("strength_model", 1.0)
+                strength = float(weight) if type(weight) in (int, float) else 1.0
+                baked_loras.append(
+                    {"name": name.strip(), "strength": strength, "extra": False}
+                )
+        elif class_type == "DonutLoRAStack":
+            baked_loras.extend(_donut_stack_loras(inputs))
+
+    return model_name, baked_loras
+
+
 __all__ = [
     "LoraInjectionError",
     "apply_lora_stack",
+    "extract_loaded_assets",
     "find_model_anchor",
 ]

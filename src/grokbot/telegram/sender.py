@@ -107,20 +107,55 @@ def is_album_item(item: ItemResult) -> bool:
 
 
 def caption_model_from_request(item: ItemResult) -> dict | None:
-    """Reconstruir un dict de modelo para el caption desde ``ItemResult.request``.
+    """Build caption metadata from ``ItemResult.result.meta`` and ``item.request``.
 
-    Devuelve la key ``comfyui_model`` (id de flujo) para resultados ComfyUI (el
-    formato que espera ``formatters.format_model_caption``); None para el resto
-    (el caption muestra el prefijo/variante).
+    For ComfyUI results, prefers the actually executed ``flow_id`` from
+    ``meta`` over the requested ``params["model"]`` (handling GPU profile and
+    no-source fallbacks), and carries ``flow_name``, ``model_name``, ``loras``,
+    ``seed``, and ``seed_mode``. Returns ``None`` for non-ComfyUI results
+    (their callers supply ``model_display(cfg)``).
     """
     req = item.request
-    if req is None or req.provider != "comfyui":
+    result = item.result
+    meta = result.meta or {}
+    is_comfy = (
+        (req is not None and req.provider == "comfyui")
+        or result.provider == "comfyui"
+    )
+    if not is_comfy:
         return None
-    params = req.params or {}
-    model = params.get("model")
-    if model is None:
+    params = (req.params or {}) if req is not None else {}
+    flow_id = meta.get("flow_id") or params.get("model")
+    flow_name = meta.get("flow_name")
+    if flow_id is None and not flow_name:
         return None
-    return {"comfyui_model": model}
+    info: dict = {}
+    if flow_id is not None:
+        info["comfyui_model"] = flow_id
+    if isinstance(flow_name, str) and flow_name:
+        info["flow_name"] = flow_name
+    model_name = meta.get("model_name")
+    if isinstance(model_name, str) and model_name:
+        info["model_name"] = model_name
+    if "loras" in meta:
+        info["loras"] = meta["loras"]
+    seed = meta.get("seed")
+    if type(seed) is int:
+        info["seed"] = seed
+        seed_mode = meta.get("seed_mode") or params.get("seed_mode")
+        if isinstance(seed_mode, str) and seed_mode:
+            info["seed_mode"] = seed_mode
+    return info
+
+
+def _resolve_caption_model(item: ItemResult, caption_model: dict | None) -> dict | None:
+    """Merge runtime ComfyUI metadata over any caller-provided caption dict."""
+    from_item = caption_model_from_request(item)
+    if from_item is None:
+        return caption_model
+    if caption_model is None:
+        return from_item
+    return {**caption_model, **from_item}
 
 
 class ResultSender:
@@ -168,7 +203,7 @@ class ResultSender:
         meta = result.meta or {}
         elapsed = meta.get("elapsed_sec")
         allowlist = meta.get("download_allowlist")
-        caption_model = caption_model if caption_model is not None else caption_model_from_request(item)
+        caption_model = _resolve_caption_model(item, caption_model)
         owner = _owner_uid(item, owner_uid)
 
         # Rama local (ComfyUI): 1 → photo, N → álbum.
@@ -256,7 +291,7 @@ class ResultSender:
         result = item.result
         meta = result.meta or {}
         elapsed = meta.get("elapsed_sec")
-        caption_model = caption_model if caption_model is not None else caption_model_from_request(item)
+        caption_model = _resolve_caption_model(item, caption_model)
         owner = _owner_uid(item, owner_uid)
 
         paths = meta.get("file_paths") or ([result.file_path] if result.file_path else [])
@@ -362,15 +397,9 @@ class ResultSender:
     ) -> SentItem | None:
         meta = item.result.meta or {}
         elapsed = meta.get("elapsed_sec")
-
-        # La semilla efectiva va en el caption del MODELO (ComfyUI siempre trae
-        # caption_model); añadirla al prefix lo perdería en format_model_caption.
         seed = meta.get("seed")
-        if type(seed) is int:
-            if caption_model is not None:
-                caption_model = {**caption_model, "seed": seed}
-            else:
-                prefix = f"{prefix} • Semilla: {seed}"
+        if type(seed) is int and caption_model is None:
+            prefix = f"{prefix} • Semilla: {seed}"
 
         if len(paths) == 1:
             data = self._read_local(paths[0])

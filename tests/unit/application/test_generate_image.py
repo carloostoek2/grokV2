@@ -259,6 +259,28 @@ async def test_success_after_retry_includes_elapsed(sessions, fast_sleep):
     assert results[0].result.meta["elapsed_sec"] >= 0
 
 
+async def test_comfy_params_preserves_seed_mode(sessions):
+    cfg = replace(
+        UserConfig.defaults(),
+        model="comfyui",
+        comfyui=ComfyUIConfig(model="agil_solo", seed_mode="fixed", seed=1234),
+    )
+    sessions.save_config(USER_ID, cfg)
+    prov = FakeComfyuiProvider(
+        outcomes=[make_result(provider="comfyui", model_id="comfyui", file_path="/tmp/b.jpg")]
+    )
+    reg = make_registry(comfyui=prov)
+
+    await _run(_uc(reg, sessions), user_id=USER_ID, prompt="un retrato")
+    assert prov.calls[0][0].params["seed"] == 1234
+    assert prov.calls[0][0].params["seed_mode"] == "fixed"
+
+    await _run(
+        _uc(reg, sessions), user_id=USER_ID, prompt="un retrato", comfy_seed_mode="batch"
+    )
+    assert prov.calls[1][0].params["seed_mode"] == "batch"
+
+
 async def test_comfyui_sends_per_flow_lora_stacks(sessions):
     cfg = replace(
         UserConfig.defaults(),

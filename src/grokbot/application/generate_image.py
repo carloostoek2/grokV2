@@ -33,12 +33,18 @@ _GENERIC_ERROR_MSG = "Error en la generación. Intenta de nuevo más tarde."
 
 # --- Helpers -----------------------------------------------------------------
 
-def _comfy_params(cfg: UserConfig, prompts: list[str] | None) -> dict:
+def _comfy_params(
+    cfg: UserConfig,
+    prompts: list[str] | None,
+    *,
+    seed_mode_override: str | None = None,
+) -> dict:
     """Parámetros ComfyUI: el id de flujo y la semilla efectiva del request.
 
     La semilla se resuelve UNA vez aquí, antes del bucle de reintentos: ``fixed``
     usa la guardada y el resto sortea una por imagen (el modo ``batch`` llega ya
-    convertido a ``fixed`` por ``RunVariableBatchUseCase``). El modelo y los LoRAs
+    convertido a ``fixed`` por ``RunVariableBatchUseCase``, pero conserva
+    ``seed_mode_override="batch"`` para la ficha). El modelo y los LoRAs
     horneados los define el workflow del flujo; ``loras`` es el stack **extra** del
     usuario (se apila sin tocar los horneados) y ``refine`` sigue dormido.
     ``prompts`` multipose ya no aplica (sin flujo qwen).
@@ -49,6 +55,7 @@ def _comfy_params(cfg: UserConfig, prompts: list[str] | None) -> dict:
         if cfg.comfyui.seed_mode == "fixed"
         else random.randrange(COMFYUI_SEED_LIMIT)
     )
+    params["seed_mode"] = seed_mode_override or cfg.comfyui.seed_mode
     # El PE solo existe en flujos que lo declaran; el provider ignora la clave
     # en los demás. Se envía siempre para que el usuario pueda apagarlo.
     params["prompt_expander"] = cfg.comfyui.prompt_expander
@@ -72,13 +79,19 @@ def build_image_request(
     prompt: str,
     source: ImageSource | None,
     prompts: list[str] | None,
+    *,
+    comfy_seed_mode: str | None = None,
 ) -> GenerationRequest:
     """Arma el :class:`GenerationRequest` de imagen (payload builders por provider).
 
     ``source`` se setea solo cuando el caller lo provee (un ref de tipo URL/file
     no se resuelve aquí — D2: 0 descargas en use cases).
     """
-    params = _comfy_params(cfg, prompts) if res.name == "comfyui" else {}
+    params = (
+        _comfy_params(cfg, prompts, seed_mode_override=comfy_seed_mode)
+        if res.name == "comfyui"
+        else {}
+    )
     if cfg.model == "nano_banana":
         from grokbot.domain.catalog import resolve_nano_banana_config
 
@@ -176,6 +189,7 @@ class GenerateImageUseCase:
         total: int | None = None,
         cfg_override: UserConfig | None = None,
         reference_image: bytes | None = None,
+        comfy_seed_mode: str | None = None,
     ) -> AsyncIterator[ItemResult | ItemFailed | RetryScheduled]:
         # cfg_override (aditivo D2 del item 5): el caller (regen/edit) puede fijar
         # la config efectiva del request sin re-leer sessions (el usuario pudo
@@ -195,7 +209,9 @@ class GenerateImageUseCase:
             )
             return
 
-        request = build_image_request(cfg, res, prompt, source, prompts)
+        request = build_image_request(
+            cfg, res, prompt, source, prompts, comfy_seed_mode=comfy_seed_mode
+        )
 
         # 1b. Guard integrate: la edición con referencia SOLO va por xAI (el wire
         # de 2 imágenes es ``edit_with_reference``, fuera de ImageProvider). El

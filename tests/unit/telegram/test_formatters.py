@@ -89,13 +89,52 @@ def test_format_expanded_prompt_measures_utf16_units():
 
 
 def test_format_model_caption_comfyui():
-    # El caption muestra el FLUJO (Ágil solo), sin fila de LoRA (dormido).
-    model = {"comfyui_model": "agil_solo"}
+    # El caption ComfyUI unificado muestra Flujo/Modelo/LoRAs/Tiempo (+ Prompt).
+    model = {
+        "comfyui_model": "agil_solo",
+        "model_name": "krea2_turbo_fp8_scaled.safetensors",
+        "loras": [],
+    }
     out = f.format_model_caption(model, None, prompt="perro")
-    assert "<b>Modelo:</b> Ágil solo" in out
-    assert "<b>LoRA:</b>" not in out
-    assert "<b>Tiempo:</b> …" in out
-    assert "<b>Prompt:</b> perro" in out
+    assert out == (
+        "<b>Flujo:</b> Ágil solo\n"
+        "<b>Modelo:</b> krea2_turbo_fp8_scaled.safetensors\n"
+        "<b>LoRAs:</b> ninguna\n"
+        "<b>Tiempo:</b> …\n"
+        "<b>Prompt:</b> perro"
+    )
+
+
+def test_format_model_caption_comfyui_loras_and_seed_mode():
+    model = {
+        "comfyui_model": "agil_moody_edit",
+        "model_name": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+        "loras": [
+            {"name": "krea2_identity_edit_v2.safetensors", "strength": 1.0, "extra": False},
+            {"name": "mi_lora.safetensors", "strength": 0.8, "extra": True},
+        ],
+        "seed": 4242,
+        "seed_mode": "batch",
+    }
+    out = f.format_model_caption(model, 10, prompt="perro")
+    assert out == (
+        "<b>Flujo:</b> Ágil Moody Edit\n"
+        "<b>Modelo:</b> Moody-Krea-Mix-v7_00002__clean_fp8.safetensors\n"
+        "<b>LoRAs:</b> krea2_identity_edit_v2.safetensors (1), mi_lora.safetensors (0.8, extra)\n"
+        "<b>Semilla:</b> 4242 (aleatoria por lote)\n"
+        "<b>Tiempo:</b> 10s\n"
+        "<b>Prompt:</b> perro"
+    )
+
+
+def test_format_comfyui_loras_truncates_long_lists():
+    loras = [
+        {"name": f"lora_muy_larga_de_prueba_{i:02d}_{'x' * 70}.safetensors", "strength": 0.8, "extra": True}
+        for i in range(8)
+    ]
+    out = f.format_comfyui_loras(loras, max_len=250)
+    assert "(+" in out and "más)" in out
+    assert len(out) <= 250
 
 
 def test_format_model_caption_plain_model():
@@ -105,16 +144,31 @@ def test_format_model_caption_plain_model():
     assert "1m 30s" in out
 
 
+def test_format_model_caption_plain_model_with_variant():
+    model = {"name": "Grok Imagine (Kie.ai • Alta calidad)"}
+    out = f.format_result_caption("Prompt", 12, variant="1/4", model=model)
+    assert out == (
+        "<b>Modelo:</b> Grok Imagine (Kie.ai • Alta calidad) (1/4)\n"
+        "<b>Tiempo:</b> 12s"
+    )
+
+
 def test_format_model_caption_comfyui_with_seed():
-    model = {"comfyui_model": "agil_solo", "seed": 4242}
+    model = {"comfyui_model": "agil_solo", "seed": 4242, "seed_mode": "random"}
     out = f.format_model_caption(model, 10, prompt="perro")
-    assert "<b>Semilla:</b> 4242" in out
+    assert "<b>Semilla:</b> 4242 (aleatoria por imagen)" in out
     assert "<b>Prompt:</b> perro" in out
 
 
 def test_format_model_caption_ignores_non_int_seed():
     out = f.format_model_caption({"comfyui_model": "agil_solo", "seed": True}, 10)
     assert "Semilla" not in out
+
+
+def test_comfyui_seed_mode_label_variants():
+    assert f.comfyui_seed_mode_label("random") == "aleatoria por imagen"
+    assert f.comfyui_seed_mode_label("batch") == "aleatoria por lote"
+    assert f.comfyui_seed_mode_label("fixed") == "fija"
 
 
 def test_format_result_caption_variant():
