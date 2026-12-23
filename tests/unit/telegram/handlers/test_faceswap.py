@@ -833,3 +833,43 @@ async def test_album_source_missing_batch_clears_and_responds_once():
     assert len(missing) == 1, "A2: una sola respuesta desde el drain"
     assert deps.sessions.get_config(_UID).source_path is None, "A4: clear del path stale"
     assert deps.faceswap_pending.get(_UID) is None
+
+
+async def test_faceswap_single_sends_caption_and_replies_to_source_photo():
+    provider = FakeImageProvider(name="replicate")
+    deps = _set_faceswap(make_deps(registry=make_registry(replicate=provider)), source=True)
+    deps = await _msg(deps, make_photo_message(file_id="FAKE:fs1", message_id=42))
+    confirm = deps.gateway.calls_by_method("send_message")[-1]
+    mid = confirm["sent"].message_id
+    deps = await _cb(deps, callback_query("faceswap:confirm:yes", message_id=mid))
+    photo = deps.gateway.calls_by_method("send_photo")[-1]
+    assert photo["reply_to_message_id"] == 42
+    assert "<b>Modelo:</b> Face Swap" in photo["caption"]
+    assert "<b>Tiempo:</b> " in photo["caption"]
+
+
+async def test_faceswap_album_sends_caption_on_first_and_replies_to_trigger(monkeypatch):
+    real_sleep = asyncio.sleep
+
+    async def _short_sleep(delay):
+        if delay and delay >= 1.0:
+            await real_sleep(0)
+        else:
+            await real_sleep(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", _short_sleep)
+    provider = FakeImageProvider(name="replicate")
+    deps = _set_faceswap(make_deps(registry=make_registry(replicate=provider)), source=True)
+    deps.faceswap_pending.set(
+        _UID,
+        ["FAKE:b1", "FAKE:b2"],
+        chat_id=_CHAT,
+        message_id=955,
+        source_message_id=77,
+    )
+    deps = await _cb(deps, callback_query("faceswap:confirm:yes", message_id=955))
+    group = deps.gateway.calls_by_method("send_media_group")[-1]
+    assert group["reply_to_message_id"] == 77
+    assert "<b>Modelo:</b> Face Swap" in group["media"][0].caption
+    assert "<b>Tiempo:</b> " in group["media"][0].caption
+    assert group["media"][1].caption is None

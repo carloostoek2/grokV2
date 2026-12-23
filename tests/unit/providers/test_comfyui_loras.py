@@ -16,6 +16,7 @@ from grokbot.domain.user_config import LoraStackEntry
 from grokbot.providers.comfyui.workflows.loras import (
     LoraInjectionError,
     apply_lora_stack,
+    extract_loaded_assets,
     find_model_anchor,
 )
 from grokbot.providers.comfyui.workflows.resolver import TEMPLATES_DIR
@@ -167,3 +168,61 @@ def test_donut_face_applies_to_both_model_paths():
     # El sampler sigue leyendo las mismas ramas; el LoRA extra va dentro.
     assert graph["1014:993"]["inputs"]["model"] == ["1014:1031", 0]
     assert graph["1014:993"]["inputs"]["edit_model"] == ["883", 0]
+
+
+def test_extract_loaded_assets_for_plain_unet_without_loras():
+    graph, _ = _graph("agil_solo.json")
+
+    model_name, loras = extract_loaded_assets(graph)
+
+    assert model_name == "krea2_turbo_fp8_scaled.safetensors"
+    assert loras == []
+
+
+def test_extract_loaded_assets_for_checkpoint_loader():
+    graph, _ = _graph("agil_edit_nsfw.json")
+
+    model_name, loras = extract_loaded_assets(graph)
+
+    assert model_name == "Qwen-Rapid-AIO-NSFW-v23.safetensors"
+    assert loras == []
+
+
+def test_extract_loaded_assets_skips_seedvr_upscaler_unet():
+    graph, _ = _graph("agil_edit_hq.json")
+
+    model_name, loras = extract_loaded_assets(graph)
+
+    assert model_name == "qwen_image_edit_2511_fp8mixed.safetensors"
+    assert loras == [
+        {
+            "name": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
+            "strength": 1.0,
+            "extra": False,
+        }
+    ]
+
+
+def test_extract_loaded_assets_reads_lora_loader_and_model_only():
+    graph, _ = _graph("agil_moody_hq.json")
+
+    model_name, loras = extract_loaded_assets(graph)
+
+    assert model_name == "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
+    assert loras == [
+        {"name": "Krea2-realism-V2.safetensors", "strength": 1.0, "extra": False},
+        {"name": "Krea2NSFWV4.safetensors", "strength": 1.0, "extra": False},
+    ]
+
+
+def test_extract_loaded_assets_reads_enabled_donut_stack_loras():
+    graph, _ = _graph("donut_face.json")
+
+    _, loras = extract_loaded_assets(graph)
+
+    names = [entry["name"] for entry in loras]
+    assert "krea2/general-purpose/realism_engine_krea2_v1.safetensors" in names
+    assert "krea2/Krea2_NSFW_Aesthetics_V1.safetensors" in names
+    assert "krea2_identity_edit_v2.safetensors" in names
+    assert "None" not in names
+    assert all(entry["extra"] is False for entry in loras)

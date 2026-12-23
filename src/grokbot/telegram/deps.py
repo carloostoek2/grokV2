@@ -125,7 +125,7 @@ class FaceswapPending:
     """
 
     def __init__(self) -> None:
-        self._pending: dict[int, tuple[list[str], int, int]] = {}
+        self._pending: dict[int, tuple[list[str], int, int, int | None]] = {}
         self._owners: dict[tuple[int, int], int] = {}
 
     def set(
@@ -135,22 +135,29 @@ class FaceswapPending:
         *,
         chat_id: int,
         message_id: int,
+        source_message_id: int | None = None,
     ) -> None:
         prev = self._pending.get(user_id)
         if prev is not None:
             self._owners.pop((prev[1], prev[2]), None)
-        self._pending[user_id] = (list(file_ids), chat_id, message_id)
+        self._pending[user_id] = (list(file_ids), chat_id, message_id, source_message_id)
         self._owners[(chat_id, message_id)] = user_id
 
     def get(self, user_id: int) -> list[str] | None:
         entry = self._pending.get(user_id)
         return list(entry[0]) if entry else None
 
-    def pop(self, user_id: int) -> list[str] | None:
+    def pop_entry(self, user_id: int) -> tuple[list[str], int | None] | None:
+        """Pop pending file_ids along with the triggering ``source_message_id``."""
         entry = self._pending.pop(user_id, None)
         if entry is not None:
             self._owners.pop((entry[1], entry[2]), None)
-        return list(entry[0]) if entry else None
+            return list(entry[0]), entry[3]
+        return None
+
+    def pop(self, user_id: int) -> list[str] | None:
+        entry = self.pop_entry(user_id)
+        return entry[0] if entry else None
 
     def clear(self, user_id: int) -> None:
         self.pop(user_id)

@@ -808,3 +808,39 @@ Commits directos a `master`: `18bc56c` y `9121d6c`.
   - Nuevo symlink `loras/KNP_000003000.safetensors` → `Krea2NSFWV4.safetensors`: los
     flujos `agil_nsfw*` llevan horneado el segundo nombre y la config del usuario pide el
     primero; un solo archivo sirve a los dos.
+
+## Ficha homogénea de resultados (2026-12-23)
+
+Se unificó el caption de entrega de imágenes y videos (priorizando ComfyUI):
+
+- **ComfyUI (imagen, edit, álbum y video)**:
+  ```text
+  Flujo: <nombre del flujo resuelto>
+  Modelo: <nombre del archivo efectivo del modelo>
+  LoRAs: ninguna | <archivo> (<peso>[, extra]), ...
+  Semilla: <n> (aleatoria por imagen | aleatoria por lote | fija)
+  Tiempo: <duración>
+  ```
+  - `Flujo`, `Modelo` y `LoRAs` salen de los metadatos **reales** de ejecución
+    (`meta["flow_id"]`, `meta["flow_name"]`, `meta["model_name"]`,
+    `meta["loras"]`, `meta["seed"]`, `meta["seed_mode"]`), extraídos del grafo
+    efectivo post-perfil GPU (refleja sustituciones `bf16`/`.gguf` y fallbacks sin
+    foto o de perfil) y antes de inyectar el stack del usuario (los LoRAs de
+    usuario se marcan `extra`). Se omiten UNETs de upscale (`seedvr2_*`) como
+    modelo principal.
+  - En `/variables` y `/var` se conserva la fila `Prompt:` al final (truncada
+    bajo 1024 caracteres) y `seed_mode="batch"` se preserva como
+    `aleatoria por lote` en vez de colapsar a `fija`.
+  - Si hay demasiados LoRAs, la fila se acorta con `(+N más)` para respetar el
+    tope de 1024 caracteres de Telegram.
+  - **MiniMax PE**: se mantiene el mensaje aparte `Prompt expandido:`
+    respondiendo a la imagen entregada.
+  - **ComfyUI video**: se corrigió el override que mostraba `Modelo: Base` (label
+    de Grok Video); ahora muestra la ficha real del flujo ComfyUI.
+- **No-ComfyUI (Grok Imagine, Nano Banana, Seedream, Grok Video)**: muestran
+  siempre `Modelo:` (con proveedor/variante) + `Tiempo:` (y `Prompt:` en batch).
+- **Face Swap**: añade caption (`Modelo: Face Swap` + `Tiempo:`) y responde
+  (`reply_to_message_id`) a la foto disparadora (single, álbum y fallback).
+  `FaceswapPending` conserva `source_message_id`.
+- **Regenerar / long-prompt**: se mantiene `reply_to` actual (imagen previa en
+  `Regenerar`, mensaje de texto del prompt en `long-prompt`).

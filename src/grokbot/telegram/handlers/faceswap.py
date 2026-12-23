@@ -24,17 +24,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from functools import partial
 
 from aiogram import Dispatcher, types
 from aiogram.filters import Command
 
+from grokbot.domain.catalog import MODELS
 from grokbot.domain.user_config import AWAITING_SOURCE
 from grokbot.telegram.chat_ui import ChatUI
 from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.formatters import (
     faceswap_progress_message,
     format_faceswap_batch_status,
+    format_model_caption,
 )
 from grokbot.telegram.handlers._common import (
     SOURCE_MEDIA_UNAVAILABLE_MSG,
@@ -228,7 +231,11 @@ async def _request_faceswap_confirmation(deps: BotDeps, message: types.Message, 
     ui = _chat_ui(deps, message)
     sent = await ui.send_text(text, reply_markup=faceswap_confirmation_keyboard())
     deps.faceswap_pending.set(
-        uid, list(file_ids), chat_id=message.chat.id, message_id=sent.message_id
+        uid,
+        list(file_ids),
+        chat_id=message.chat.id,
+        message_id=sent.message_id,
+        source_message_id=message.message_id,
     )
 
 
@@ -252,7 +259,8 @@ async def handle_faceswap_confirm_yes(callback: types.CallbackQuery, deps: BotDe
         await _edit_quietly(ui, message_id, _NO_PENDING)
         await answer_callback(deps.gateway, callback)
         return
-    file_ids = deps.faceswap_pending.pop(uid)
+    entry = deps.faceswap_pending.pop_entry(uid)
+    file_ids, reply_to = entry if entry is not None else (None, None)
     cfg = deps.sessions.get_config(uid)
     if cfg.model != "faceswap" or not file_ids:
         # A1: confirm stale (el user cambió de modelo) → no swap.
@@ -277,9 +285,15 @@ async def handle_faceswap_confirm_yes(callback: types.CallbackQuery, deps: BotDe
         )
         await answer_callback(deps.gateway, callback)
         if total == 1:
-            await _run_single(deps, uid, file_ids[0], ui=ui, status_id=message_id, job=job)
+            await _run_single(
+                deps, uid, file_ids[0], ui=ui, status_id=message_id, job=job,
+                reply_to=reply_to,
+            )
         else:
-            await _run_batch(deps, uid, file_ids, ui=ui, status_id=message_id, job=job)
+            await _run_batch(
+                deps, uid, file_ids, ui=ui, status_id=message_id, job=job,
+                reply_to=reply_to,
+            )
     except Exception as exc:  # noqa: BLE001 — contención del task (parity grok 3629-3645)
         # Un bug interno no debe quedar 100% silencioso: se loguea el tipo y se
         # degrada user-safe (A8/C3). Llega al log, no al @dp.errors.
@@ -319,7 +333,16 @@ def _faceswap_failure_detail(i: int, exc: Exception) -> str:
     return f"imagen {i}: {detail}"
 
 
-async def _run_single(deps: BotDeps, uid: int, file_id: str, *, ui: ChatUI, status_id: int, job) -> None:
+async def _run_single(
+    deps: BotDeps,
+    uid: int,
+    file_id: str,
+    *,
+    ui: ChatUI,
+    status_id: int,
+    job,
+    reply_to: int | None = None,
+) -> None:
     """Swap de una foto: descarga target → swap → send_photo → terminal."""
     target = await fetch_source_bytes(deps.gateway, file_id)
     if target is None:
@@ -328,6 +351,7 @@ async def _run_single(deps: BotDeps, uid: int, file_id: str, *, ui: ChatUI, stat
     if deps.job_manager.is_cancelled(job):
         await _edit_quietly(ui, status_id, format_faceswap_batch_status(0, 1, [], cancelled=True))
         return
+    started = time.monotonic()
     try:
         result = await deps.swap_face.swap(uid, input_image=target)
         if deps.job_manager.is_cancelled(job):
@@ -335,7 +359,14 @@ async def _run_single(deps: BotDeps, uid: int, file_id: str, *, ui: ChatUI, stat
             await _edit_quietly(ui, status_id, format_faceswap_batch_status(0, 1, [], cancelled=True))
             return
         data = await deps.downloader.download(result.remote_url, allowlist=None)
-        await ui.send_photo(data, filename="faceswap.jpg")
+        caption = format_model_caption(
+            {"name": MODELS["faceswap"]["name"]},
+            int(time.monotonic() - started),
+        )
+        await ui.send_photo(
+            data, filename="faceswap.jpg", caption=caption,
+            reply_to_message_id=reply_to,
+        )
         await _edit_quietly(ui, status_id, format_faceswap_batch_status(1, 1, []))
     except Exception as exc:  # noqa: BLE001 — detalle user-safe A8
         await _edit_quietly(
@@ -343,12 +374,22 @@ async def _run_single(deps: BotDeps, uid: int, file_id: str, *, ui: ChatUI, stat
         )
 
 
-async def _run_batch(deps: BotDeps, uid: int, file_ids: list[str], *, ui: ChatUI, status_id: int, job) -> None:
+async def _run_batch(
+    deps: BotDeps,
+    uid: int,
+    file_ids: list[str],
+    *,
+    ui: ChatUI,
+    status_id: int,
+    job,
+    reply_to: int | None = None,
+) -> None:
     """Swap de un álbum: loop con progreso, rate-limit y cancel en 3 puntos."""
     count = len(file_ids)
     results: list[bytes] = []
     failures: list[str] = []
     cancelled = False
+    started = time.monotonic()
     try:
         for i, file_id in enumerate(file_ids, 1):
             if deps.job_manager.is_cancelled(job):
@@ -393,14 +434,26 @@ async def _run_batch(deps: BotDeps, uid: int, file_ids: list[str], *, ui: ChatUI
         # Rescue: se envían las imágenes ya swapeadas y el fallo va al terminal
         # con conteos (parity grok bot.py 3629-3645), nunca al genérico.
         if results:
-            delivered, send_failures = await _send_faceswap_results(ui, results)
+            caption = format_model_caption(
+                {"name": MODELS["faceswap"]["name"]},
+                int(time.monotonic() - started),
+            )
+            delivered, send_failures = await _send_faceswap_results(
+                ui, results, caption=caption, reply_to=reply_to,
+            )
             failures.extend(send_failures)
         else:
             delivered = 0
         failures.append(f"procesamiento: {type(exc).__name__}")
     else:
         if results:
-            delivered, send_failures = await _send_faceswap_results(ui, results)
+            caption = format_model_caption(
+                {"name": MODELS["faceswap"]["name"]},
+                int(time.monotonic() - started),
+            )
+            delivered, send_failures = await _send_faceswap_results(
+                ui, results, caption=caption, reply_to=reply_to,
+            )
             failures.extend(send_failures)
         else:
             delivered = 0
@@ -417,7 +470,13 @@ def _faceswap_send_failure(exc: Exception) -> str:
     return f"envio a Telegram: {detail}"
 
 
-async def _send_faceswap_results(ui: ChatUI, results: list[bytes]) -> tuple[int, list[str]]:
+async def _send_faceswap_results(
+    ui: ChatUI,
+    results: list[bytes],
+    *,
+    caption: str | None = None,
+    reply_to: int | None = None,
+) -> tuple[int, list[str]]:
     """Envía resultados → (entregadas, fallos de envío).
 
     1 → ``send_photo``; N → media groups de a 10; si un media group falla,
@@ -433,7 +492,10 @@ async def _send_faceswap_results(ui: ChatUI, results: list[bytes]) -> tuple[int,
     delivered = 0
     if len(results) == 1:
         try:
-            await ui.send_photo(results[0], filename="faceswap.jpg")
+            await ui.send_photo(
+                results[0], filename="faceswap.jpg",
+                caption=caption, reply_to_message_id=reply_to,
+            )
             delivered = 1
         except Exception as exc:  # noqa: BLE001 — detalle user-safe A8
             _logger.error("faceswap send_photo falló (%s)", type(exc).__name__)
@@ -442,18 +504,27 @@ async def _send_faceswap_results(ui: ChatUI, results: list[bytes]) -> tuple[int,
     for offset in range(0, len(results), _MEDIA_GROUP_MAX):
         chunk = results[offset : offset + _MEDIA_GROUP_MAX]
         media = [
-            OutboundMedia(media=data, filename=f"faceswap_{offset + i + 1}.jpg")
+            OutboundMedia(
+                media=data,
+                filename=f"faceswap_{offset + i + 1}.jpg",
+                caption=caption if (offset == 0 and i == 0) else None,
+            )
             for i, data in enumerate(chunk)
         ]
         try:
-            await ui.send_media_group(media)
+            await ui.send_media_group(media, reply_to_message_id=reply_to)
             delivered += len(chunk)
         except Exception as exc:  # noqa: BLE001 — detalle user-safe A8
             _logger.error("faceswap media group falló (%s), fallback foto a foto", type(exc).__name__)
             failures.append(_faceswap_send_failure(exc))
             for i, data in enumerate(chunk):
                 try:
-                    await ui.send_photo(data, filename=f"faceswap_{offset + i + 1}.jpg")
+                    await ui.send_photo(
+                        data,
+                        filename=f"faceswap_{offset + i + 1}.jpg",
+                        caption=caption if (offset == 0 and i == 0) else None,
+                        reply_to_message_id=reply_to,
+                    )
                     delivered += 1
                 except Exception as photo_exc:  # noqa: BLE001 — detalle user-safe A8
                     _logger.error("faceswap fallback send falló (%s)", type(photo_exc).__name__)
