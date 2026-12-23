@@ -58,8 +58,10 @@ el repo del host es `/home/ubuntu/repos/grokV2` (rama `master`).
   `autodeploy` → `autodeploy.sh grokv2` → `git fetch` + `merge --ff-only` →
   `deploy.sh grokv2`. Si hay cambios locales sin commit en archivos versionados, aborta
   sin tocar producción y avisa por Telegram. Pausa con `ENABLED_STACKS` en
-  `/home/ubuntu/stacks/scripts/autodeploy.conf`. Cada cambio se commitea y se
-  pushea a `master`; deja el repo limpio antes de empujar.
+  `/home/ubuntu/stacks/scripts/autodeploy.conf`. Ramas: se trabaja sobre `dev`;
+  cada cambio sale en una rama propia desde `dev` y termina en commit + PR contra
+  `dev` (no se pushea directo a `dev` ni a `master`). `master` solo recibe merges
+  de `dev` (que disparan el auto-deploy); deja el repo limpio antes de empujar.
 - Validaciones: `/home/ubuntu/stacks/scripts/check-all.sh` (compose config, permisos de
   secretos y `pytest` en contenedor efímero aislado con `grokv2-bot:local`; 979 tests al
   corte). Reglas completas en `/home/ubuntu/stacks/AGENTS.md` y detalle en
@@ -241,3 +243,6 @@ en `telegram/`/`application/`: no se migran en masa; la regla se aplica al códi
   `to_record`.
 - Commits en español, atómicos (código + tests + docs del mismo cambio) y **sin
   coautoría**: no se agrega la línea de trailer Co-Authored-By.
+- Flujo de ramas: rama de cambio desde `dev` → commit → push → PR contra `dev`.
+  CI corre la suite completa en `.github/workflows/tests.yml`; la revisión local
+  multi-agente se lanza con `/revisar-pr` antes de mergear.
