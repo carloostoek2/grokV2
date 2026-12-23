@@ -1011,8 +1011,112 @@ async def test_comfyui_caption_shows_effective_seed(tmp_path, gateway, downloade
     await sender.send_image(ui, _comfy_item(file_path=img, seed=4242), "Prompt")
 
     caption = gateway.calls_by_method("send_photo")[0]["caption"]
-    assert "<b>Modelo:</b> Ágil solo" in caption
+    assert "<b>Flujo:</b> Ágil solo" in caption
+    assert "<b>Modelo:</b> —" in caption
+    assert "<b>LoRAs:</b> ninguna" in caption
     assert "<b>Semilla:</b> 4242" in caption
+
+
+@pytest.mark.asyncio
+async def test_comfyui_caption_merges_runtime_meta_over_caller_model(
+    tmp_path, gateway, downloader, refs_repo
+):
+    """Runtime meta (fallback flow, model file, LoRAs, seed_mode) wins over caller dict."""
+    img = tmp_path / "out.png"
+    img.write_bytes(b"png-bytes")
+    ui = ChatUI(gateway, CHAT_ID)
+    sender = _make_sender(gateway, downloader, refs_repo)
+    request = GenerationRequest(
+        provider="comfyui",
+        model_id="agil_solo_edit",
+        media_type=MediaType.IMAGE,
+        prompt="un gato",
+        params={"model": "agil_solo_edit", "seed": 99, "seed_mode": "batch"},
+    )
+    item = ItemResult(
+        result=make_result(
+            provider="comfyui",
+            media_type=MediaType.IMAGE,
+            file_path=str(img),
+            meta={
+                "file_paths": [str(img)],
+                "elapsed_sec": 15,
+                "flow_id": "agil_solo",
+                "flow_name": "Ágil solo",
+                "model_name": "krea2_turbo_bf16.safetensors",
+                "loras": [{"name": "style.safetensors", "strength": 0.7, "extra": True}],
+                "seed": 99,
+                "seed_mode": "batch",
+            },
+        ),
+        prompt="un gato",
+        request=request,
+    )
+
+    await sender.send_image(
+        ui,
+        item,
+        "Variables 1/2",
+        caption_model={"comfyui_model": "agil_solo_edit", "name": "Ágil Solo Edit"},
+        caption_prompt=True,
+    )
+
+    caption = gateway.calls_by_method("send_photo")[0]["caption"]
+    assert caption == (
+        "<b>Flujo:</b> Ágil solo\n"
+        "<b>Modelo:</b> krea2_turbo_bf16.safetensors\n"
+        "<b>LoRAs:</b> style.safetensors (0.7, extra)\n"
+        "<b>Semilla:</b> 99 (aleatoria por lote)\n"
+        "<b>Tiempo:</b> 15s\n"
+        "<b>Prompt:</b> un gato"
+    )
+
+
+@pytest.mark.asyncio
+async def test_comfyui_video_caption_uses_runtime_meta(
+    tmp_path, gateway, downloader, refs_repo
+):
+    vid = tmp_path / "out.mp4"
+    vid.write_bytes(b"mp4-bytes")
+    ui = ChatUI(gateway, CHAT_ID)
+    sender = _make_sender(gateway, downloader, refs_repo)
+    request = GenerationRequest(
+        provider="comfyui",
+        model_id="wan_i2v",
+        media_type=MediaType.VIDEO,
+        prompt="olas",
+        params={"model": "wan_i2v"},
+    )
+    item = ItemResult(
+        result=make_result(
+            provider="comfyui",
+            media_type=MediaType.VIDEO,
+            file_path=str(vid),
+            meta={
+                "file_paths": [str(vid)],
+                "elapsed_sec": 65,
+                "flow_id": "wan_i2v",
+                "flow_name": "Wan I2V",
+                "model_name": "wan2.2_ti2v_5B_fp16.safetensors",
+                "loras": [],
+                "seed": 123,
+                "seed_mode": "random",
+            },
+        ),
+        prompt="olas",
+        request=request,
+    )
+
+    await sender.send_video(ui, item, "Prompt", caption_model=None)
+
+    caption = gateway.calls_by_method("send_video")[0]["caption"]
+    assert caption == (
+        "<b>Flujo:</b> Wan I2V\n"
+        "<b>Modelo:</b> wan2.2_ti2v_5B_fp16.safetensors\n"
+        "<b>LoRAs:</b> ninguna\n"
+        "<b>Semilla:</b> 123 (aleatoria por imagen)\n"
+        "<b>Tiempo:</b> 1m 05s"
+    )
 
 
 @pytest.mark.asyncio

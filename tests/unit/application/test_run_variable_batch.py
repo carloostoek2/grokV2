@@ -649,3 +649,4 @@ async def test_batch_seed_survives_shuffle_retry(sessions, variables_repo, fast_
 
     assert len(prov.calls) == 7  # primera corrida agotada + shuffle
     assert len({req.params["seed"] for req, _ in prov.calls}) == 1
+    assert all(req.params["seed_mode"] == "batch" for req, _ in prov.calls)

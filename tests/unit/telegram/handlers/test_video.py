@@ -108,3 +108,58 @@ async def test_video_itemfailed_terminal_false_finalizes():
     out = [c["text"] for c in deps.gateway.calls_by_method("edit_message_text")]
     out += _send_texts(deps)
     assert any("Fallo el video." in t for t in out)
+
+
+async def test_video_grok_caption_uses_display_model_name():
+    deps = make_deps()
+    deps.update_config.set_model(_UID, "grok_video")
+    deps = await _msg(
+        deps, make_photo_message(caption="anima", file_id="FAKE:src_video")
+    )
+    caption = deps.gateway.calls_by_method("send_video")[-1]["caption"]
+    assert "<b>Modelo:</b> Grok Imagine Video" in caption
+    assert "<b>Tiempo:</b> " in caption
+
+
+async def test_video_comfyui_caption_uses_comfy_flow_not_base_label(tmp_path):
+    """Regression: ComfyUI video must NOT show Grok Video's 'Modelo: Base'."""
+    from grokbot.domain.generation import GenerationResult, MediaType
+
+    vid = tmp_path / "wan.mp4"
+    vid.write_bytes(b"mp4-bytes")
+
+    class _FakeComfyVideo:
+        available = True
+
+        def supports(self, request):
+            return request.provider == "comfyui" and request.media_type is MediaType.VIDEO
+
+        async def generate(self, request, *, source_image=None):
+            return GenerationResult(
+                provider="comfyui",
+                model_id=request.model_id,
+                media_type=MediaType.VIDEO,
+                file_path=str(vid),
+                meta={
+                    "file_paths": [str(vid)],
+                    "flow_id": "wan_i2v",
+                    "flow_name": "Wan I2V",
+                    "model_name": "wan2.2_ti2v_5B_fp16.safetensors",
+                    "loras": [],
+                    "seed": 42,
+                    "seed_mode": "random",
+                },
+            )
+
+    deps = make_deps(registry=make_registry(comfyui=_FakeComfyVideo()))
+    deps.update_config.set_model(_UID, "comfyui")
+    deps.update_config.set_comfyui(_UID, model="wan_i2v")
+    deps = await _msg(
+        deps, make_photo_message(caption="anima", file_id="FAKE:src_video")
+    )
+    caption = deps.gateway.calls_by_method("send_video")[-1]["caption"]
+    assert "<b>Flujo:</b> Wan I2V" in caption
+    assert "<b>Modelo:</b> wan2.2_ti2v_5B_fp16.safetensors" in caption
+    assert "<b>LoRAs:</b> ninguna" in caption
+    assert "<b>Semilla:</b> 42 (aleatoria por imagen)" in caption
+    assert "Base" not in caption

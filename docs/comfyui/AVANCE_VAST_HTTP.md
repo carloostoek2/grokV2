@@ -275,3 +275,21 @@ imágenes.
 La interfaz ofrece `/semilla` y botones en `/config`. El rango soportado es
 0..2^63-1. No requiere cambiar Colab. El análisis del editor dinámico basado en
 object_info y el grafo API está en `KSAMPLER_DINAMICO.md`.
+
+## Metadatos runtime en `GenerationResult.meta` (2026-12-23)
+
+`ComfyUIProvider` emite ahora en `result.meta` los datos efectivos del run para
+la ficha homogénea de Telegram:
+
+- `flow_id` / `flow_name`: flujo realmente ejecutado (tras fallbacks de perfil
+  GPU o hermano de texto sin foto).
+- `model_name`: nombre de archivo del modelo principal extraído del grafo
+  efectivo post-perfil (`UNETLoader`, `UnetLoaderGGUF`, `CheckpointLoaderSimple`),
+  ignorando cargadores auxiliares `seedvr2_*`.
+- `loras`: lista `[{"name", "strength", "extra"}]` con los LoRAs horneados
+  (`LoraLoader`, `LoraLoaderModelOnly`, `DonutLoRAStack` con `switch == "On"`)
+  seguidos del stack extra del usuario (`extra: true`); lista vacía `[]` cuando
+  no hay ninguno (`LoRAs: ninguna` en UI).
+- `seed_mode`: política efectiva (`random` | `batch` | `fixed`). En lotes
+  `/variables` y `/var`, `RunVariableBatchUseCase` preserva `"batch"` para la
+  ficha aunque internamente congele la semilla del lote como `fixed`.

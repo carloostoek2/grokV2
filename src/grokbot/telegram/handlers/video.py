@@ -29,6 +29,7 @@ from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.formatters import (
     VIDEO_MODEL_LABELS,
     escape,
+    model_display,
     video_start_message,
 )
 from grokbot.telegram.handlers._common import make_sender
@@ -118,6 +119,12 @@ async def run_video_generation(
         source_image=source_image,
         source=source,
     )
+    # ComfyUI video derives its full card (Flujo/Modelo/LoRAs/Semilla/Tiempo)
+    # from the resolved workflow metadata; Grok Video uses its display label.
+    if cfg.model == "comfyui":
+        caption_model = None
+    else:
+        caption_model = {"name": f"{model_display(cfg)['name']} • {label}"}
     await present_video(
         ui,
         events,
@@ -125,7 +132,7 @@ async def run_video_generation(
         prompt=prompt,
         sender=sender,
         prefix=prefix,
-        caption_model={"name": label},
+        caption_model=caption_model,
         status_id=status_id,
         delete_status=delete_status,
         user_id=uid,

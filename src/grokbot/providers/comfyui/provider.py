@@ -33,6 +33,7 @@ from grokbot.domain.user_config import (
     COMFYUI_SEED_LIMIT,
     COMFYUI_TEXT_FALLBACKS,
     DEFAULT_COMFYUI_MODEL,
+    VALID_COMFYUI_SEED_MODES,
     is_valid_comfyui_seed,
     parse_lora_stack,
 )
@@ -46,6 +47,7 @@ from grokbot.providers.comfyui.transport import SshLocalForward, TunnelConfig
 from grokbot.providers.comfyui.workflows.loras import (
     LoraInjectionError,
     apply_lora_stack,
+    extract_loaded_assets,
 )
 from grokbot.providers.comfyui.workflows.profiles import profile_for_device
 from grokbot.providers.comfyui.workflows.resolver import (
@@ -382,16 +384,27 @@ class ComfyUIProvider:
         locals_: list[str],
         *,
         seed: int | None = None,
+        seed_mode: str | None = None,
+        model_name: str | None = None,
+        loras: list[dict] | None = None,
         expanded_prompt: str | None = None,
     ) -> GenerationResult:
         if not locals_:
             raise ProviderUnavailableError(_NO_DOWNLOAD_MSG, user_message=_NO_DOWNLOAD_MSG)
-        meta = {
+        meta: dict = {
             "file_paths": locals_,
             "download_allowlist": None,
+            "flow_id": flow.id,
+            "flow_name": flow.name,
         }
+        if model_name:
+            meta["model_name"] = model_name
+        if loras is not None:
+            meta["loras"] = loras
         if seed is not None:
             meta["seed"] = seed
+            if seed_mode in VALID_COMFYUI_SEED_MODES:
+                meta["seed_mode"] = seed_mode
         if expanded_prompt:
             meta["expanded_prompt"] = expanded_prompt
         return GenerationResult(
@@ -418,9 +431,16 @@ class ComfyUIProvider:
             flow = self._fallback_without_source(flow)
         self._validate_flow(flow, request, source_image)
 
-        seed = request.params.get("seed")
-        if seed is None:
+        requested_seed = request.params.get("seed")
+        if requested_seed is None:
             seed = self._seed()
+            effective_seed_mode = "random"
+        else:
+            seed = requested_seed
+            raw_seed_mode = request.params.get("seed_mode")
+            effective_seed_mode = (
+                raw_seed_mode if raw_seed_mode in VALID_COMFYUI_SEED_MODES else None
+            )
         if not is_valid_comfyui_seed(seed):
             raise ProviderInputError(
                 "Semilla inválida.",
@@ -476,6 +496,17 @@ class ComfyUIProvider:
                 flow.id,
                 steps,
             )
+        # Extract effective model filename and baked LoRAs before injecting
+        # the user's extra stack so we reflect GPU profile substitutions while
+        # marking user-stacked LoRAs explicitly without relying on node IDs.
+        model_name, baked_loras = extract_loaded_assets(graph)
+        loaded_loras = [
+            *baked_loras,
+            *(
+                {"name": entry.name, "strength": float(entry.strength), "extra": True}
+                for entry in loras
+            ),
+        ]
         # LoRAs extra del usuario: se apilan sobre la copia del request (la
         # plantilla no se modifica). Un grafo sin cadena de modelo se rechaza
         # antes de encolar en vez de correr sin el LoRA en silencio.
@@ -530,6 +561,9 @@ class ComfyUIProvider:
         return self._build_result(
             request, flow, locals_,
             seed=seed if seed_nodes and len(seed_nodes) == len(flow.seed_nodes) else None,
+            seed_mode=effective_seed_mode,
+            model_name=model_name,
+            loras=loaded_loras,
             expanded_prompt=expanded_prompt,
         )
 
