@@ -387,12 +387,12 @@ def _flujos_del_menu() -> list[str]:
 @pytest.mark.parametrize(
     ("perfil_id", "vram", "visibles"),
     [
-        (None, None, 14),  # sin perfil: catálogo completo menos ocultos (incluye MiniMax H3)
-        ("a100", 80.0, 14),
-        ("l4", VRAM_L4, 12),  # L4 24 GB: sin agil_edit_nsfw; H3 no está en l4
-        ("l4", None, 12),  # COMFYUI_PERFIL=l4 forzado: VRAM desconocida
-        ("l4", VRAM_32, 13),  # tarjeta l4 de 32 GB: con agil_edit_nsfw; sin H3
-        ("t4", 15.0, 4),
+        (None, None, 13),  # sin perfil: catálogo completo menos ocultos (incluye MiniMax H3)
+        ("a100", 80.0, 13),
+        ("l4", VRAM_L4, 11),  # L4 24 GB: sin agil_edit_nsfw; H3 video no está en l4
+        ("l4", None, 11),  # COMFYUI_PERFIL=l4 forzado: VRAM desconocida
+        ("l4", VRAM_32, 12),  # tarjeta l4 de 32 GB: con agil_edit_nsfw; sin H3 video
+        ("t4", 15.0, 7),
     ],
 )
 def test_conteo_de_flujos_visibles_por_perfil(perfil_id, vram, visibles):
