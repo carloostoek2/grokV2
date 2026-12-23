@@ -22,14 +22,17 @@ from conftest import (
     flat_callback_data,
     make_result,
 )
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError, TelegramRetryAfter
 from grokbot.application.events import ItemResult
 from grokbot.domain.generation import GenerationRequest, GenerationResult, MediaType
 from grokbot.telegram.deps import ComfyChainMemory
 from grokbot.telegram import sender as sender_mod
 from grokbot.telegram.chat_ui import ChatUI
 from grokbot.telegram.downloader import DownloadError
-from grokbot.telegram.formatters import SENSITIVE_DOWNLOAD_WARNING
+from grokbot.telegram.formatters import (
+    SENSITIVE_DOWNLOAD_WARNING,
+    TELEGRAM_MAX_TEXT_LEN,
+)
 from grokbot.telegram.media import MAX_PHOTO_BYTES
 from grokbot.telegram.sender import ResultSender
 
@@ -43,6 +46,17 @@ OWNER_UID = 222222222
 
 def _make_sender(gateway, downloader, refs_repo) -> ResultSender:
     return ResultSender(gateway=gateway, downloader=downloader, refs=refs_repo)
+
+
+class _FailingTextGateway(FakeTelegramGateway):
+    """Media sends work; plain text raises the injected aiogram error."""
+
+    def __init__(self, exc: Exception) -> None:
+        super().__init__()
+        self._exc = exc
+
+    async def send_message(self, *args, **kwargs):
+        raise self._exc
 
 
 def _item(
@@ -166,8 +180,112 @@ async def test_comfyui_local_single_photo(tmp_path, gateway, downloader, refs_re
     ref = refs_repo.get(CHAT_ID, sent.primary.message_id)
     assert ref is not None and ref["provider"] == "comfyui"
     assert ref["regen"] == regen
-    # No descarga nada (ruta local).
+    # Nothing is downloaded (local path) and no extra message is sent without
+    # an expanded prompt.
     assert downloader.calls == []
+    assert gateway.calls_by_method("send_message") == []
+
+
+@pytest.mark.asyncio
+async def test_comfyui_local_single_sends_expanded_prompt_as_separate_message(
+    tmp_path, gateway, downloader, refs_repo
+):
+    """The PE prompt goes separately (4096) and replies to the photo."""
+    img = tmp_path / "out.png"
+    img.write_bytes(b"png-bytes")
+    ui = ChatUI(gateway, CHAT_ID)
+    sender = _make_sender(gateway, downloader, refs_repo)
+    item = _item(
+        provider="comfyui",
+        file_paths=[str(img)],
+        meta={"expanded_prompt": "un retrato <oscuro> & sensual"},
+    )
+
+    await sender.send_image(ui, item, "Edit")
+
+    photos = gateway.calls_by_method("send_photo")
+    texts = gateway.calls_by_method("send_message")
+    assert len(photos) == 1 and len(texts) == 1
+    assert texts[0]["text"] == (
+        "<b>Prompt expandido:</b>\nun retrato &lt;oscuro&gt; &amp; sensual"
+    )
+    assert texts[0]["reply_to_message_id"] == photos[0]["sent"].message_id
+
+
+@pytest.mark.asyncio
+async def test_comfyui_local_expanded_prompt_is_chunked_to_telegram_limit(
+    tmp_path, gateway, downloader, refs_repo
+):
+    img = tmp_path / "out.png"
+    img.write_bytes(b"png-bytes")
+    ui = ChatUI(gateway, CHAT_ID)
+    sender = _make_sender(gateway, downloader, refs_repo)
+    item = _item(
+        provider="comfyui",
+        file_paths=[str(img)],
+        meta={"expanded_prompt": "x" * (TELEGRAM_MAX_TEXT_LEN + 100)},
+    )
+
+    await sender.send_image(ui, item, "Edit")
+
+    photos = gateway.calls_by_method("send_photo")
+    texts = gateway.calls_by_method("send_message")
+    assert len(texts) == 2
+    assert all(len(t["text"]) <= TELEGRAM_MAX_TEXT_LEN for t in texts)
+    assert texts[0]["reply_to_message_id"] == photos[0]["sent"].message_id
+    assert texts[1]["reply_to_message_id"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "exc",
+    [
+        TelegramNetworkError(None, "network down"),
+        TelegramRetryAfter(None, "too many requests", 5),
+    ],
+)
+async def test_expanded_prompt_delivery_failure_does_not_abort_the_send(
+    tmp_path, downloader, refs_repo, exc
+):
+    img = tmp_path / "out.png"
+    img.write_bytes(b"png-bytes")
+    failing = _FailingTextGateway(exc)
+    ui = ChatUI(failing, CHAT_ID)
+    sender = _make_sender(failing, downloader, refs_repo)
+    item = _item(
+        provider="comfyui",
+        file_paths=[str(img)],
+        meta={"expanded_prompt": "caption"},
+    )
+
+    sent = await sender.send_image(ui, item, "Edit")
+
+    assert sent is not None
+    assert len(failing.calls_by_method("send_photo")) == 1
+
+
+@pytest.mark.asyncio
+async def test_comfyui_local_album_sends_one_expanded_prompt(
+    tmp_path, gateway, downloader, refs_repo
+):
+    p1 = tmp_path / "a.png"
+    p2 = tmp_path / "b.png"
+    p1.write_bytes(b"a")
+    p2.write_bytes(b"b")
+    ui = ChatUI(gateway, CHAT_ID)
+    sender = _make_sender(gateway, downloader, refs_repo)
+    item = _item(
+        provider="comfyui",
+        file_paths=[str(p1), str(p2)],
+        meta={"expanded_prompt": "caption expandido"},
+    )
+
+    await sender.send_image(ui, item, "Edit")
+
+    groups = gateway.calls_by_method("send_media_group")
+    texts = gateway.calls_by_method("send_message")
+    assert len(texts) == 1
+    assert texts[0]["reply_to_message_id"] == groups[0]["sent_group"][0].message_id
 
 
 @pytest.mark.asyncio
@@ -181,10 +299,10 @@ async def test_comfyui_known_flow_adds_chain_buttons_and_remembers_path(tmp_path
     )
     request = GenerationRequest(
         provider="comfyui",
-        model_id="grok_style",
+        model_id="agil_solo",
         media_type=MediaType.IMAGE,
         prompt="un gato",
-        params={"model": "grok_style"},
+        params={"model": "agil_solo"},
     )
     item = ItemResult(
         result=make_result(
@@ -205,7 +323,7 @@ async def test_comfyui_known_flow_adds_chain_buttons_and_remembers_path(tmp_path
     remembered = memory.last(7)
     assert remembered is not None
     assert remembered["path"] == str(img)
-    assert remembered["flow_id"] == "grok_style"
+    assert remembered["flow_id"] == "agil_solo"
 
 
 @pytest.mark.asyncio
@@ -359,10 +477,10 @@ async def test_comfyui_over_photo_limit_is_not_tied_to_one_flow(
     )
     request = GenerationRequest(
         provider="comfyui",
-        model_id="grok_style",
+        model_id="agil_solo",
         media_type=MediaType.IMAGE,
         prompt="un gato",
-        params={"model": "grok_style"},
+        params={"model": "agil_solo"},
     )
     item = ItemResult(
         result=make_result(
@@ -384,7 +502,7 @@ async def test_comfyui_over_photo_limit_is_not_tied_to_one_flow(
         "regen", "pipe:edit", "pipe:detail", "pipe:retake",
     ]
     remembered = memory.last(7)
-    assert remembered is not None and remembered["flow_id"] == "grok_style"
+    assert remembered is not None and remembered["flow_id"] == "agil_solo"
 
 
 @pytest.mark.asyncio
@@ -866,10 +984,10 @@ async def test_caption_shows_real_elapsed_when_present(gateway, downloader, refs
 def _comfy_item(*, file_path, seed: int) -> ItemResult:
     request = GenerationRequest(
         provider="comfyui",
-        model_id="grok_style",
+        model_id="agil_solo",
         media_type=MediaType.IMAGE,
         prompt="un gato",
-        params={"model": "grok_style", "seed": seed},
+        params={"model": "agil_solo", "seed": seed},
     )
     return ItemResult(
         result=make_result(
@@ -893,7 +1011,7 @@ async def test_comfyui_caption_shows_effective_seed(tmp_path, gateway, downloade
     await sender.send_image(ui, _comfy_item(file_path=img, seed=4242), "Prompt")
 
     caption = gateway.calls_by_method("send_photo")[0]["caption"]
-    assert "<b>Modelo:</b> Grok Style" in caption
+    assert "<b>Modelo:</b> Ágil solo" in caption
     assert "<b>Semilla:</b> 4242" in caption
 
 
@@ -909,10 +1027,10 @@ async def test_comfyui_album_caption_shows_effective_seed(
     sender = _make_sender(gateway, downloader, refs_repo)
     request = GenerationRequest(
         provider="comfyui",
-        model_id="grok_style",
+        model_id="agil_solo",
         media_type=MediaType.IMAGE,
         prompt="un gato",
-        params={"model": "grok_style", "seed": 7},
+        params={"model": "agil_solo", "seed": 7},
     )
     item = ItemResult(
         result=make_result(

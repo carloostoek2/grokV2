@@ -1,12 +1,26 @@
 # grokV2 — Estado de producto (consolidado)
 
+> **Estado operativo actual (verificado 2026-12-19; corte 2026-12-17 16:07 UTC):**
+> producción corre en Docker como el contenedor `grokv2-bot` en
+> `/home/ubuntu/stacks/grokv2/` (servicio `bot`, `network_mode: host` para el túnel
+> `colab-comfy`). El servicio systemd del host `grok-bot.service` quedó `inactive` y
+> `disabled`. No ejecutes contenedor y systemd a la vez (doble polling `409` / doble
+> sesión de Colab `429`). Operación, despliegue y rollback:
+> `docs/CONTENEDORES.md`. Las menciones a `grok-bot.service`/`grokbot` en secciones
+> históricas son registro de la etapa systemd (2026-09-04 a 2026-12-16/17); el reinicio
+> operativo actual es del contenedor con `stackctl restart grokv2 bot --yes` o
+> `deploy.sh grokv2` (con aprobación).
+
 > Fuente única de estado del producto `grokbot` (@grokV2). Arquitectura objetivo:
 > `docs/SPEC_REFACTOR.md`. Fecha de consolidación: 2026-09-05.
 > HEAD verificado: `622ee5e` + fix Replicate i2i — suite completa **682 passed** · baseline `grok/**` intacto.
 > Wave de hardening R8/R9/R10 + smoke live + deploy (2026-09-04) cerrados (detalle §3/§5) y
 > **wave-2/R4 cerrada 2026-09-05**: los **9 flujos** que degradaban D8 ya NO degradan —
-> operan con backing completo (§2/§3). `D8_COMMANDS == ()`. **Deploy: grokV2 corre
-> permanente** como `grok-bot.service`, administrado por el shell `grokbot` (detalle §3/§4.2).
+> operan con backing completo (§2/§3). `D8_COMMANDS == ()`. **Deploy histórico
+> (2026-09-04, superseded 2026-12-17):** grokV2 corrió como `grok-bot.service`,
+> administrado por el shell `grokbot`, hasta el corte a contenedores. Hoy producción es
+> el contenedor `grokv2-bot`; systemd está `inactive`/`disabled` (detalle §4.2 y
+> `docs/CONTENEDORES.md`).
 > **Slice ComfyUI HTTP/WS (2026-09-05)**: `aa65651`→`e5ead0e` — el provider ComfyUI conduce
 > la API nativa (REST+WS) vía túnel SSH; **refine 2-stage fuera del alcance (dormido)**.
 > **Manejo por flujos (`b95dccd` + `ca37e72` + `622ee5e`, 2026-09-05)**: el `/config` de
@@ -41,7 +55,7 @@ READ-ONLY; su baseline pre-existente se mantuvo intacto en todo momento.
 ### Características clave
 
 - **Comandos funcionales**: `/start`, `/config` (FSM), `/listas` (CRUD paquetes/plantillas,
-  creación pegando JSON y **familias de coherencia**), `/estado` (tarjeta de configuración),
+  ver ítems y exportar paquetes, creación pegando JSON y **familias de coherencia**), `/estado` (tarjeta de configuración),
   `/variables` + `/var` (batch random + prompt fijo, **`/variables N familia`**,
   multipose, shuffle/blacklist, skip-on-fail, cancel),
   generación de imagen (xai/replicate), video (kie/comfyui), comfyui (imagen por API
@@ -126,6 +140,27 @@ por la calle). Modelo (`domain/families.py`):
   bajo la familia, el batch degrada con `EmptyList` antes de registrar el job.
 - Switch visual por campo (aleatorio/fijo/anulado): **pendiente** para una iteración
   posterior; hoy se consigue quitando/poniendo placeholders en la plantilla.
+
+### Paquetes de variables: ítems y exportación (2026-12-05)
+
+`/listas` → **Paquetes** → tocar un paquete abre su pantalla de opciones sin
+activarlo. Además de activar/eliminar, ahora:
+
+- **Ver ítems por campo**: un botón por lista del paquete (`👁 poses (N)`,
+  `👁 angles (N)`, …) muestra los ítems numerados de ese campo tal como están
+  guardados, aunque el paquete no sea el activo. La vista ajusta cuántos ítems
+  caben al presupuesto de caracteres de Telegram y resume el resto con
+  "… y N más"; el botón **← Paquete** vuelve a la vista del paquete.
+- **Exportar JSON**: envía `<slug>.json` como documento al chat, con el payload
+  persistido tal cual (`lists`, `template` y, si existen, `families`/`family`).
+  El archivo es round-trip con el flujo de creación de paquete pegando JSON.
+- Los botones de campo usan el índice de la lista en el payload (no el nombre
+  del campo) para que nombres arbitrarios no rompan el `callback_data`; se
+  resuelven contra el paquete persistido y fallan con copy user-safe si el
+  campo ya no existe. Paquetes legacy con `fields` (en vez de `lists`) también
+  se pueden inspeccionar. Tests en
+  `tests/unit/telegram/handlers/test_listas_cmd.py` y
+  `tests/unit/application/test_manage_lists.py`.
 
 ### Lote de variables sin tope (2026-11-05)
 
@@ -220,6 +255,8 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   background to a beach at sunset."), no una descripción. Es un flujo **separado** de
   `grok_style` y ambos conviven en el menú: unificarlos en un solo botón exigiría una noción de
   *variante* en el provider, descartada a propósito (decisión del owner, 2026-10-03).
+  **Reemplazado el 2026-11-16 por `agil_solo_edit`** (ver el punto de esa fecha al final de
+  esta sección): mismo grafo krea2edit, sin la LoRA de estilo Grok.
 - **Guard `requires_source` (2026-10-03)**: un flujo que **exige** foto lo declara en su `_meta`
   y el provider rechaza el request sin foto con mensaje user-safe. Sin ese flag un flujo de
   edición usado sin foto corría con el **placeholder horneado** (`example.png`, presente en el
@@ -249,9 +286,9 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   (nunca de Grok/xAI, Kie o Replicate) aparecen botones de cadena. Tocar uno no genera:
   deja `model=comfyui` con el flujo destino, recuerda en memoria `last_comfy_path` y espera
   el siguiente texto.
-  - **Editar**: solo si el flujo tiene hermano de edición (`grok_style` → `grok_edit`,
-    `qwen21_t2i` / `agil_solo` / `agil_moody` → `agil_edit_qwen`, `agil_nsfw` →
-    `agil_edit_nsfw`). Flux no tiene, así que no lo muestra. Los Dirty*, retirados el
+  - **Editar**: solo si el flujo tiene hermano de edición (`agil_solo` / `agil_moody` →
+    `agil_solo_edit`, `agil_solo_hq` / `agil_moody_hq` → `agil_edit_hq`, `ohwx_krea2` →
+    `ohwx_edit`). Flux no tiene, así que no lo muestra. Los Dirty*, retirados el
     2026-11-07, ya no aparecen.
   - **Detalle cara**: manda la imagen a `face_detail_impact`; no aparece en video ni sobre
     un resultado de ese mismo flujo.
@@ -288,8 +325,9 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   apunta a los ids del nuevo export: positivo `433:111`, negativo `433:110`, seed `433:3`, save `469`
   y fuente `78` (`LoadImage` → `FluxKontextImageScale`). Las entradas anteriores que describen
   Ágil Edit como 2511 GGUF quedan como histórico. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es
-  la fuente de verdad, y aplicar el cambio incluye reiniciar `grok-bot.service` (skill `comfy-add-flow`,
-  modo «reemplazar»).
+  la fuente de verdad; en la etapa systemd aplicar el cambio incluía reiniciar `grok-bot.service`,
+  hoy reinicia el contenedor `grokv2-bot` (`stackctl restart grokv2 bot --yes` o `deploy.sh grokv2`,
+  con aprobación) (skill `comfy-add-flow`, modo «reemplazar»).
 - **Ágil Edit HQ + vuelta a 2511 (`agil_edit_hq` nuevo, `agil_edit_qwen` retocado, 2026-10-30)**:
   el flujo de edición por defecto vuelve a **Qwen-Image-Edit-2511**, ahora en **fp8mixed**
   (antes 2509 fp8 desde `7c018bf`; el 2511 anterior era GGUF Q4_K_M), portado a mano de la
@@ -311,8 +349,9 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   **A/B del envoltorio de prompt (descartado)**: mismo seed, añadir
   «Photorealistic, natural skin texture, visible pores, no retouching» al prompt bajó la
   microtextura del recorte (edge_std 0,0673 → 0,0648); no se añade prefijo/sufijo automático
-  al resolver. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es la fuente de verdad y aplicar el
-  cambio incluye reiniciar `grok-bot.service`.
+  al resolver. Con `COMFYUI_WORKFLOW_SOURCE=embed` el repo es la fuente de verdad; en la
+  etapa systemd aplicar el cambio incluía reiniciar `grok-bot.service`, hoy reinicia el
+  contenedor `grokv2-bot` (ver §4.2 y `docs/CONTENEDORES.md`).
 - **Pesos bf16 restaurados en el runtime Colab (2026-10-30)**: la VM recreada había perdido
   `krea2_turbo_bf16` y `qwen3vl_4b_bf16`, así que **los 7 flujos `*_hq` fallaban** con
   `value_not_in_list`. Se descargaron de `Comfy-Org/Krea-2` (26,3 GB + 8,9 GB) y la
@@ -324,14 +363,14 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
 - **Set Krea unificado en fp8 + retiro temporal de Dirty* (2026-11-07)**: todos los flujos
   que corren Krea2 Turbo comparten **los mismos archivos** `krea2_turbo_fp8_scaled.safetensors`
   + `qwen3vl_4b_fp8_scaled.safetensors` + `qwen_image_vae.safetensors`, incluidos los `*_hq` y
-  `grok_edit`. Así cambiar de flujo no obliga a ComfyUI a cargar otra copia del mismo peso.
+  `agil_solo_edit`. Así cambiar de flujo no obliga a ComfyUI a cargar otra copia del mismo peso.
   `agil_moody` / `agil_moody_hq` conservan su UNET Moody propio y comparten el TE Krea.
-  `donut_face`, `agil_edit_qwen` y `agil_edit_hq` mantienen su familia (Krea con extras y
+  `donut_face` y `agil_edit_hq` mantienen su familia (Krea con extras y
   Qwen-Image-Edit fp8mixed). Los flujos **Dirty\*** (`dirty_realism`, `dirty_edit`,
   `dirty_realism_hq`, `dirty_edit_hq`) y `ohwx_dirty_edit` quedan **retirados temporalmente**:
   ids fuera de `COMFYUI_FLOWS`, templates en `workflows/templates/_disabled/` y checkpoint
   Dirty fuera de `descargar_local.py`. Una config guardada con un id retirado cae al flujo
-  default (`grok_style`). Reactivar = devolver las entradas a la tupla y mover los JSON de
+  default (`agil_solo_edit` desde 2026-11-18). Reactivar = devolver las entradas a la tupla y mover los JSON de
   vuelta a `templates/`.
 - **Preparación del box Vast RTX 5000 Ada (2026-11-08)**: instancia de 32 GB VRAM, 125 GB
   de RAM y 212 GB de disco; el set Krea canónico es **fp8** (`krea2_turbo_fp8_scaled` +
@@ -346,17 +385,96 @@ local-forward** (`transport.py` → `client.py` → plantillas API-format en
   Qwen Edit GGUF en `l4`, Krea GGUF Q4 en `t4`) y cambia `UNETLoader` → `UnetLoaderGGUF`
   cuando el archivo acaba en `.gguf`. El cuaderno detecta la GPU con `torch`; el bot con
   `/system_stats` (`COMFYUI_PERFIL=auto`), filtra el menú y cae al `default_flow` si el
-  flujo guardado no existe en esa tarjeta. `t4` solo ofrece `grok_style`, `agil_solo`,
-  `agil_nsfw` y `grok_edit` (medido: 179 s por edición en caliente). Detalle en
-  `docs/comfyui/PERFILES_GPU.md`.
+  flujo guardado no existe en esa tarjeta. `t4` solo ofrece `agil_solo` y
+  `agil_solo_edit`. Detalle en `docs/comfyui/PERFILES_GPU.md`.
 - **MiniMax H3 (`minimax_h3_i2v`, 2026-10-04, commit directo `f6bbae3`)**: se registra en
   `COMFYUI_FLOWS` como flujo de video (también en `COMFY_VIDEO_MODELS`). Desde `737944c`
-  está en `COMFYUI_MENU_HIDDEN_FLOWS`, así que no aparece en el teclado de `/config`.
-- **Alcance actual**: **22 flujos registrados** en `COMFYUI_FLOWS`; el menú depende del
-  perfil de GPU: **13 visibles en `a100`** (7 base + 6 `*_hq`), **13 en `l4`** (con
-  `agil_edit_nsfw` desde `237b0fc`, 2026-11-11) y **4 en `t4`**; el resto son legacy/ocultos (`COMFYUI_MENU_HIDDEN_FLOWS`). Salud real de cada
+
+  quedó en `COMFYUI_MENU_HIDDEN_FLOWS`; hoy vuelve a estar visible en `/config`.
+- **Menú ágil consolidado + Ágil Solo Edit (2026-11-16)**: `grok_edit` se reemplaza por
+  **`agil_solo_edit`** («Ágil Solo Edit»): mismo grafo krea2edit que corría Grok Style Edit,
+  pero **sin la LoRA `grokstyle` ni la NSFW**, solo `krea2_identity_edit_v2`; sampler
+  **er_sde/simple**, 10 pasos, cfg 1, 9:16 @ 1 MP. Así Ágil solo y Ágil Solo Edit comparten
+  el mismo par UNET/TE Krea (cambiar de flujo no recarga pesos). El menú de la familia queda
+  en **Ágil solo, Ágil Solo Edit y Ágil Moody** (+ sus HQ); salen del catálogo `grok_style`,
+  `grok_edit`, `agil_nsfw`, `agil_edit_nsfw`, `agil_edit_qwen`, `grok_style_hq`,
+  `agil_nsfw_hq` y `grok_edit_hq` (templates a `_disabled/`; una config guardada con esos
+  ids cae al default). `agil_edit_hq` (Qwen 2511 + SeedVR2) se conserva como edición HQ.
+  Los perfiles y `provision_vast_box.sh` descargan `krea2_identity_edit_v2.safetensors` (HF);
+  `grokstyle_krea2_v2` sigue disponible para los flujos ocultos/legacy que aún la usan.
+  Nuevo `COMFYUI_MENU_FLOWS` (CSV) para acotar el menú por box sin tocar el perfil.
+- **Reintegro de Ágil Edit NSFW (Qwen) (2026-11-20)**: `agil_edit_nsfw` vuelve al
+  catálogo como **«Ágil Edit NSFW (Qwen)»** y **convive** con `agil_solo_edit` (Krea):
+  no sustituye a nadie. Regresa su `templates/agil_edit_nsfw.json` (checkpoint
+  all-in-one `Qwen-Rapid-AIO-NSFW-v23`, foto obligatoria, 4 pasos, cfg 1) y su descarga
+  en los perfiles `a100`/`l4` y en `provision_vast_box.sh`; `t4` sigue sin él (el
+  checkpoint de ~25 GB no cabe en 16 GB).
+- **MiniMax H3 por modalidad (2026-11-24)**: `minimax_h3_i2v` se muestra como
+  **«MiniMax H3 Video»** y se registran dos flujos de imagen que comparten modelo:
+  **`minimax_h3_image`** («MiniMax H3 Imagen», el visible) y **`minimax_h3_t2i`**
+  (hermano solo-texto, oculto en el menú). El modelo genera y edita, así que el flujo
+  visible **acepta texto o una foto de referencia**: con foto corre el grafo de edición
+  (resolución derivada de la foto, 8 MP múltiplo de 32); sin foto, el provider cae al
+  hermano T2I por `COMFYUI_TEXT_FALLBACKS` (`ResolutionSelector` 9:16 @ 8 MP múltiplo
+  de 32). Ambos usan UNET `minimax_h3_image_pruned_int8_convrot` + TE
+  `qwen3vl_32b_heretic_minimax_h3_nvfp4` (heretic/uncensored, 2026-11-27; el video
+  sigue con el `qwen3vl_32b_minimax_h3_nvfp4_awq` original) + `minimax_h3_image_vae_fp16`,
+  euler/simple 6 pasos cfg 1 y el PE heretic por defecto (`TextGenerateV2` con
+  `p-h3-image_prompt_upsampler_heretic_w4a8`, upsampler Qwen3.5-9B sin censura);
+  el T2I usa el `task_prompt` oficial de
+  `MiniMaxAI/MiniMax-H3-Image-PE/prompt/t2i`. Los prompts del PE (sistema y tarea,
+  nodos 36 y 39) llevan una **dirección erótica permanente** —adultos 25+, sin
+  menores, personas reales ni no consentimiento— que empuja cada expansión hacia
+  sensualismo y erotismo, incluso con prompts neutros. El LoRA **CROWN Douyin Influencer**
+  (r16 slim, trigger `dy_chunyu_yujie`) queda **instalado en el box pero fuera del
+  template**: se agrega por flujo desde `/config` → 🎨 LoRAs (stack extra con strength
+  ajustable), así el flujo base corre solo con el modelo. El **expansor de prompt**
+  (PE, modelo Qwen 9B) se puede apagar por usuario desde `/config` (botón
+  🧠 Expansor de prompt, solo visible en flujos que lo declaran): apagado, el grafo
+  usa el prompt crudo y no ejecuta el 9B; el default sigue encendido. Con el PE
+  encendido, el **prompt expandido** (el `expanded_caption` que generó Qwen) se
+  devuelve **junto a la imagen en un mensaje aparte**, completo —dividido en chunks de
+  4096— y como respuesta a la foto. Se lee del `PreviewAny` (nodo 37) que alimenta la
+  condicional positiva vía `/history` (`prompt_text_node` en `_meta`); no se muestra
+  cuando el PE está apagado ni cuando el texto coincide con el prompt del usuario.
+  Los tres pesos nuevos están en `weights` de los perfiles **`a100` y `l4`** (HF
+  `Comfy-Org/MiniMax-H3-Image`); en L4 el grafo descarga/offloadea pesos y va lento,
+  lo cual se acepta.
+- **Alcance actual**: **18 flujos registrados** en `COMFYUI_FLOWS`; el menú depende del
+  perfil de GPU: **9 visibles en `a100`** (Ágil solo, Ágil Solo Edit, Ágil Edit NSFW
+  (Qwen), Ágil Moody, 3 `*_hq`, MiniMax H3 Video y MiniMax H3 Imagen) y **8 visibles
+  en `l4`** (los mismos ágiles + MiniMax H3 Imagen), con los perfiles declarando 10
+  y 9 flujos respectivamente; **2 en `t4`**. El resto son legacy/ocultos
+  (`COMFYUI_MENU_HIDDEN_FLOWS`, incluido el hermano T2I de MiniMax). Salud real de cad
   flujo y pesos instalados:
   `docs/comfyui/INVENTARIO_BOX_COLAB.md`; el inventario Vast queda como histórico.
+- **MiniMax H3 Video turbo por LoRA (2026-11-28)**: `minimax_h3_i2v` se reemplaza por
+  el grafo nuevo (i2v 9:16 @ 0.4 MP, ~6 s @24fps con audio nativo) que **ya no hornea
+  el turbo**. Por defecto corre con el UNET `minimax_h3_fl2va_pruned_int8_convrot` a
+  **20 pasos** y el VAE de video `minimax_h3_video_vae_int8_convrot`. Los LoRAs
+  **turbo 4-step** (`minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16`) y **8-step**
+  (`minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16`) se eligen desde el **stack de
+  LoRAs del flujo** (`/config` → 🎨 LoRAs) y el provider ajusta los pasos: el `_meta`
+  declara `steps_node` (el `PrimitiveInt` cableado a `BasicScheduler.steps`) y
+  `lora_steps` (nombre de LoRA → pasos); `steps_for_loras` detecta el turbo en el
+  stack y `render(steps=...)` escribe 4 u 8. Sin turbo, el flujo queda en 20 pasos
+  base. Sigue **exigiendo foto** (`requires_source`): la imagen subida entra como
+  `first_frame` de `MiniMaxH3ImageToVideo` y el prompt va a su input `prompt`. El
+  seed aleatorio se escribe en `RandomNoise.noise_seed`. Los dos LoRAs y el VAE int8
+  están en `weights` del perfil `a100` (HF `Comfy-Org/MiniMax-H3`); el VAE fp16
+  anterior sale de ese perfil. Los nodos huérfanos del export
+  (`ImageScaleToTotalPixels` sin input y su `GetImageSize`) se descartan.
+- **Edición Krea más rápida en T4 (2026-11-30)**: `agil_solo_edit`, su clon
+  `agil_moody_edit` y `agil_general_edit` adoptan la geometría del workflow de CGPIXEL: la
+  foto se reescala a **1024 px de alto** (aspecto original, `ResizeImageMaskNode` +
+  `GetImageSize`) y el `EmptySD3LatentImage` toma ese tamaño, en vez de forzar 9:16 @
+  1 MP; los dos primeros bajan además a **8 pasos** (General ya los tenía). Con el mismo
+  grafo, en la T4 el UNET GGUF Q4 de Krea medía **242 s** y el fp8 **190 s** (el dequant
+  por capa de ComfyUI-GGUF lo hace más lento), así que el perfil `t4` pasa de
+  `Krea-2-Turbo-Q4_K_M.gguf` a `krea2_turbo_fp8_scaled.safetensors`; Moody conserva su
+  GGUF Q4_0. Referencia medida en el box: el flujo del autor a 1024 px/8 pasos corre en
+  **71–115 s**; el bot a 1 MP/10 pasos, **185–192 s**. Un stack de LoRAs del usuario sigue
+  añadiendo carga y no forma parte de la comparación.
 
 ### Flujos degradados D8 — ninguno (wave-2/R4 resuelta 2026-09-05)
 
@@ -381,7 +499,7 @@ resueltos; wave-2/R4 resuelta (R4 abajo). Ver commits y cierre en
 | **R9** | Sin límites de uso + perímetro | hardening / decisión | **Cerrado por decisión** — sin tope de procesos ni cuota horaria (`2bbfdd3`, `5900809`); gate SOLO chat privado + aviso de allowlist abierta (`5e9e88b`). |
 | **R10** | Tope 50MB duplicado; URL firmada | hardening / decisión | **Resuelto** — `096dd0d` (tope único `MAX_MEDIA_BYTES`); la URL se muestra: camino de recuperación por decisión del owner. |
 | **R4** | Flujos degradados D8 (§2) — 9 flujos sin backing | follow-up de producto (wave 2) | **Resuelto (wave-2/R4, 2026-09-05)** — `fa2d1e0`→`841df64`, suite **653 passed**, review-loops 0-issues. Item 1 utilidades (`fa2d1e0`→`681ba13`): pack JSON en `/listas`, long-prompt >1020, álbumes, `/estado` tarjeta. Item 2 Face Swap (`db8a43b`→`3d0dc37`): `/cambiar_source` + confirm single/batch. Item 3 edición `/s` (`fd8dd43`→`841df64`): `/cambiar_referencia` + regen integrate. `D8_COMMANDS == ()`; §2 sin flujos degradados. |
-| **Deploy** | grokV2 como bot permanente | decisión de deploy (owner) | **Resuelto 2026-09-04** — `grok-bot.service` repunteado a grokV2 (`.venv/bin/grokbot`), administrado por el shell `grokbot`; `enable`+start, lingering activo, allowlist activa desde `.env` (detalle abajo). v1 decommissioned (unidad respaldada). |
+| **Deploy** | grokV2 como bot permanente | decisión de deploy (owner) | **Resuelto 2026-09-04 (histórico; superseded 2026-12-17)** — `grok-bot.service` repunteado a grokV2 (`.venv/bin/grokbot`), administrado por el shell `grokbot`; `enable`+start, lingering activo, allowlist activa desde `.env` (detalle abajo). v1 decommissioned (unidad respaldada). **Actual:** producción en contenedor `grokv2-bot` (stack `/home/ubuntu/stacks/grokv2`); `grok-bot.service` `inactive`/`disabled`; ver §4.2 y `docs/CONTENEDORES.md`. |
 | **Smoke live** | Probar con infraestructura real | follow-up (owner) | **Completado 2026-09-04** con credenciales reales de grok v1: bug del panel `/config` corregido (nota abajo) y recorrido §4.3 validado por el owner — **todo ok** (sesión 36 updates, 0 errores). Pendiente: decidir el deploy (abajo). |
 | **T1** | Mostrar el **tiempo que tarda cada generación** (hoy NO se muestra) | follow-up de producto (request del owner, uso real 2026-09-05) | **Pendiente** — añadir el elapsed time al terminal/status de generación (single, batch, video, refine, faceswap, `/s`) y al terminal de resultados. |
 | **T2** | ComfyUI por API HTTP/WS — flujos y plantillas | slice de integración (2026-09-05, `aa65651`→`e5ead0e`; **`b95dccd` flujos**, **`ca37e72` Donut Face**) | **Avance**: túnel + cliente (REST/WS) + provider HTTP + plantillas API-format self-describables, **manejo por flujos** (`b95dccd`: `/config` lista los flujos por nombre; fuera catálogo modelo/LoRA/refine). **Flujos operativos**: **Grok Style** (txt2img), **Donut Face** (`ca37e72`, krea2 + upscale + face detailer) y los ágiles **Ágil solo** / **Ágil NSFW** (`622ee5e`, krea2 turbo single-pass 896×1600, sin LoRA / con `Krea2NSFWV4`), todos **validados en vivo** (imagen real PNG). **Pendiente**: más flujos cuando haya pesos en el box — video (`wan_i2v`/`minimax_i2v`), variantes con foto/img2img (cada uno = template `_meta` + `COMFYUI_FLOWS`, contrato §5 de `AVANCE_VAST_HTTP.md`). **Refine fuera del alcance (dormido)**. Detalle: `docs/comfyui/AVANCE_VAST_HTTP.md`. |
@@ -428,53 +546,96 @@ lo codificaba como `application/octet-stream` (`.bin`) y el modelo respondía
 `Invalid image format '.bin'`. Eso se envolvía como error transitorio y el retry de imagen
 disparaba predicciones extra + HTTP 429. Fix: buffer con extensión según magic bytes
 (paridad grok `image_data.name`) y `ModelError` de predicción mapeado a
-`ProviderGenerationError` (terminal, sin retry). Aplica al reiniciar `grok-bot.service`.
+`ProviderGenerationError` (terminal, sin retry). En la etapa systemd aplicaba al
+reiniciar `grok-bot.service`; hoy el equivalente es reiniciar/desplegar el contenedor
+`grokv2-bot` (ver §4.2 y `docs/CONTENEDORES.md`).
+
+- **Flujo por defecto = `agil_solo_edit` (2026-11-18)**: `COMFYUI_FLOWS` lo pone primero
+  (de ahí sale `DEFAULT_COMFYUI_MODEL`, el botón ✅ del menú y el fallback de una config
+  guardada con un id retirado) y los tres perfiles de pesos (`t4/l4/a100`) lo declaran como
+  `default_flow`. Motivo: edit acepta prompt **y** foto, y comparte modelo con `agil_solo`;
+  el cuaderno sin Drive lo descarga primero (VAE, LoRA de identidad, TE, UNET). Un prompt de
+  texto sin foto no falla: el provider cae a su hermano de texto (`COMFYUI_TEXT_FALLBACKS`:
+  `agil_solo_edit` → `agil_solo`, `agil_edit_hq` → `agil_solo_hq`, `ohwx_edit` → `ohwx_krea2`)
+  y genera desde el prompt. Con foto se queda en el flujo de edición. Suite **932 passed**.
 
 ---
 
 ## 4. ¿Listo para arrancar?
 
-**Código: sí.** El entrypoint `grokbot` (`main.run()`) hace polling con fail-fast claro y
-arranque verificado por 653 tests offline. Para levantarlo **en vivo** se necesita:
+**Código: sí.** El entrypoint `grokbot` (`main.run()`) hace polling con fail-fast claro;
+la suite completa vigente tiene **979 passed** al corte del 2026-12-17 en contenedor
+aislado. Para levantarlo **en vivo** se necesita:
 
 ### 1. Credenciales (fail-fast al boot)
 
-Copiar `.env.example` → `.env` y completar. **Obligatorias**: `TELEGRAM_BOT_TOKEN`,
-`REPLICATE_API_TOKEN`, `XAI_API_KEY`. **Opcionales**: `KIE_API_KEY`, `COMFYUI_HOST`/`PORT`
+Para **desarrollo local**, copia `.env.example` → `.env` y completa valores. En
+**producción**, los secretos viven en `/home/ubuntu/stacks/grokv2/secrets/` y se montan
+en `/run/secrets` (los exporta `entrypoint.sh`); no hay que copiarlos al `.env` del repo
+para el contenedor. **Obligatorias**: `TELEGRAM_BOT_TOKEN`, `REPLICATE_API_TOKEN`,
+`XAI_API_KEY`. **Opcionales**: `KIE_API_KEY`, `COMFYUI_HOST`/`PORT`
 (vacíos = provider deshabilitado; el registry degrada a `ProviderNotConfiguredError`
 user-safe). Sin obligatorias el boot sale con código 2 listando solo nombres de campo.
 
 ```bash
+# Desarrollo local (nunca junto al contenedor de producción)
 cp .env.example .env   # y completar los valores
 .venv/bin/grokbot      # arranca polling
 ```
 
-### 2. Decisiones de deploy
+### 2. Decisión de deploy actual (contenedores)
 
-**Ejecutado 2026-09-04** — grokV2 corre como bot permanente: unidad systemd
-`grok-bot.service` (user) con `WorkingDirectory=/home/ubuntu/repos/grokV2` y
-`ExecStart=.venv/bin/grokbot`, `enable` + `start` + lingering activo (arranca al boot sin
-login), administrable con el shell interactivo `grokbot` (`grokbot status|start|stop|restart|
-logs|enable|disable` o el menú). Backup de la unidad v1 en `grok-bot.service.bak-v1`.
-Referencia de decisiones:
+**Estado actual (corte 2026-12-17 16:07 UTC):** producción corre en Docker en el stack
+`/home/ubuntu/stacks/grokv2/` como el servicio `bot` / contenedor `grokv2-bot`
+(`network_mode: host` para reutilizar el túnel SSH `colab-comfy` en `127.0.0.1:8188`;
+sin puertos publicados). `data/` y `tmp/` son bind mounts en las mismas rutas absolutas
+del host, por lo que no hubo migración de datos. El servicio systemd del host
+`grok-bot.service` quedó **`inactive` y `disabled`**. Detalle completo, mounts, secretos,
+verificación, despliegue y rollback de emergencia: `docs/CONTENEDORES.md`.
 
-- **Perímetro (R9)**: el bot responde SOLO en chat privado (grupos/canales reciben deny).
-- **`ALLOWED_TELEGRAM_IDS`**: con allowlist vacía el bot queda **abierto a quien te escriba en
-  privado** (aviso en el boot). Hoy **activa** — viene del `.env` copiado de v1 (el boot lo
-  reporta `allowlist=activa`).
-- **`GROK_DATA_DIR`**: no seteado → default `./data` relativo al `WorkingDirectory` del unit
-  (`/home/ubuntu/repos/grokV2/data`, el mismo data dir validado en el smoke). Sin necesidad de
-  variable.
+- **Nunca** ejecutes el contenedor y el servicio systemd/host a la vez (doble polling
+  `409`; doble sesión de Colab `429`). No reactives `grok-bot.service` salvo rollback de
+  emergencia documentado y con aprobación explícita.
+- Operación de lectura: `/home/ubuntu/stacks/scripts/stackctl ps grokv2`,
+  `stackctl health grokv2`, `stackctl logs grokv2 bot`. Mutaciones (reiniciar, levantar,
+  detener, desplegar) requieren aprobación explícita; prohibido `down`, `down -v`,
+  `docker volume rm`, `docker rm -f` y `prune`.
+- Despliegue versionado: `/home/ubuntu/stacks/scripts/deploy.sh grokv2 [--tag <version>] [--skip-build] [--dry-run]`
+  (con aprobación; sin PostgreSQL omite backup previo; tag `YYYYMMDD-<shortsha>` por
+  defecto; healthcheck, smoke y rollback automático a `.last_successful_tag`). Un `push`
+  a `master` dispara auto-deploy vía webhook de GitHub → Komodo → `autodeploy.sh grokv2`
+  → `deploy.sh grokv2`; si hay cambios locales sin commit en archivos versionados,
+  autodeploy aborta y avisa por Telegram. Cada cambio se commitea y se pushea a
+  `master`; deja el repo limpio antes de empujar.
+- El healthcheck solo comprueba que el proceso `grokbot` siga vivo; no verifica
+  Telegram. La verificación funcional es el log `grokbot listo ... Modo: polling` y una
+  interacción real en Telegram.
+- **`ALLOWED_TELEGRAM_IDS`**: con allowlist vacía el bot queda abierto a quien te escriba
+  en privado (aviso en el boot); la operación real depende de la configuración no
+  sensible del stack y de los secretos montados en `/run/secrets`.
+- **`GROK_DATA_DIR`**: el stack define `GROK_DATA_DIR=/home/ubuntu/repos/grokV2/data`
+  (misma ruta que el bind mount). En desarrollo local, el default sigue siendo `./data`
+  relativo al cwd.
 - Sin webhook (D9): solo polling. Sin límites de uso (por decisión): sin tope de procesos
   activos ni cuota horaria.
 
-### 3. Smoke live — EJECUTADO y validado (2026-09-04)
+**Histórico (2026-09-04 a 2026-12-16/17) — deploy systemd:** grokV2 corrió como bot
+permanente con la unidad systemd de usuario `grok-bot.service`
+(`WorkingDirectory=/home/ubuntu/repos/grokV2`, `ExecStart=.venv/bin/grokbot`,
+`enable` + `start` + lingering activo, administrable con el shell interactivo `grokbot`
+con `grokbot status|start|stop|restart|logs|enable|disable` o el menú). Backup de la
+unidad v1 en `grok-bot.service.bak-v1`. Esa etapa quedó **superseded** por el corte a
+contenedores del 2026-12-17; las referencias dentro del historial de §2/§3/§5 describen
+ese periodo.
+
+### 3. Smoke live — EJECUTADO y validado (2026-09-04, registro histórico)
 
 Los tests son **0-red por política**: ningún endpoint real ni el envío real a Telegram se
 tocó en la suite. El smoke con infraestructura REAL sí se hizo (credenciales de grok v1
 copiadas a `.env`, servicio v1 detenido → sin conflicto de polling) y el owner **validó todo
 el recorrido: todo ok** (36 updates manejados, 0 errores). Lo que se usó, pieza por pieza
-(queda como registro del recorrido validado):
+(queda como registro histórico del recorrido validado con systemd; no repitas
+`.venv/bin/grokbot` en producción porque el bot corre en contenedor):
 
 **a) Credenciales / entorno (las mismas que ya usa el bot en `.env`):**
 1. `TELEGRAM_BOT_TOKEN` — token real del bot (BotFather). **Mueve el bot real al arrancar.**
@@ -618,3 +779,33 @@ flujo). Un stack vacío deja el grafo idéntico al de fábrica.
   autodetecta. Suite completa: **924 passed**.
 
 Propuesta de edición automática por flujo: `comfyui/KSAMPLER_DINAMICO.md`.
+
+
+## MiniMax H3, LoRAs de perfil y espera del túnel (2026-11-14)
+
+Commits directos a `master`: `18bc56c` y `9121d6c`.
+
+- **MiniMax H3 visible en `a100`** (`18bc56c`): `minimax_h3_i2v` ya tiene plantilla
+  (`workflows/templates/minimax_h3_i2v.json`: vídeo i2v con audio, 640×1152, 144
+  frames) y sale de `COMFYUI_MENU_HIDDEN_FLOWS`, así que aparece en el teclado de
+  `/config`. Solo el perfil `a100` lo incluye (14 flujos en ese perfil) y descarga sus
+  4 pesos de `Comfy-Org/MiniMax-H3`: `minimax_h3_fl2va_pruned_int8_convrot` (difusión),
+  `qwen3vl_32b_minimax_h3_nvfp4_awq` (text encoder), `minimax_h3_video_vae_fp16` y
+  `minimax_h3_audio_vae_fp32`. Esto reemplaza la nota de §2 que lo daba por oculto.
+- **Semilla en `noise_seed`** (`18bc56c`): el resolver parchea la semilla tanto en el
+  input `seed` (KSampler) como en `noise_seed` (`RandomNoise`/`KSamplerAdvanced`),
+  siempre que sea un entero literal. Antes solo escribía `seed` y H3 repetía siempre la
+  semilla 42 de la plantilla.
+- **Espera del túnel SSH** (`18bc56c`): `SshLocalForward` ya no duerme 3 s fijos tras
+  abrir el forward. Sondea el puerto local cada 0,2 s hasta que acepta conexiones, con
+  techo de 15 s. Si ssh sigue vivo pero el puerto no abre en ese tiempo, cierra el
+  túnel y responde con el mensaje user-safe de túnel caído. En boxes con ~200 ms de
+  latencia el forward tardaba ~4 s y el primer request fallaba con «ComfyUI no está
+  disponible en este momento».
+- **LoRAs que usa el menú en los perfiles** (`9121d6c`): los flujos de imagen fallaban
+  al validar cuando la config del usuario tenía un LoRA extra que no estaba en el box.
+  - `a100`, `l4` y `t4` descargan `loras/RealisticSnapshotKrea2.safetensors`
+    (Civitai 3084537, `auth=civitai`, 228 MB).
+  - Nuevo symlink `loras/KNP_000003000.safetensors` → `Krea2NSFWV4.safetensors`: los
+    flujos `agil_nsfw*` llevan horneado el segundo nombre y la config del usuario pide el
+    primero; un solo archivo sirve a los dos.

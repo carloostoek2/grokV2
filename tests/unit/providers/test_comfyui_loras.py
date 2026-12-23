@@ -60,12 +60,12 @@ def test_injects_after_the_unet_when_the_flow_has_no_lora():
 
 
 def test_keeps_baked_loras_and_appends_after_the_last_model_node():
-    graph, meta = _graph("grok_edit.json")
-    baked = {nid: copy.deepcopy(graph[nid]) for nid in ("5", "6", "7")}
+    graph, meta = _graph("agil_solo_edit.json")
+    baked = {nid: copy.deepcopy(graph[nid]) for nid in ("5", "7")}
 
     apply_lora_stack(graph, (_entry(),), positive_node=meta["positive_node"])
 
-    # Las LoRAs del flujo (identidad + estilo + patch de edición) no cambian.
+    # La LoRA de identidad y el patch de edición del flujo no cambian.
     assert {nid: graph[nid] for nid in baked} == baked
     # El nodo nuevo cuelga del último productor de MODEL y el sampler lo lee.
     assert graph["900000"]["inputs"]["model"] == ["7", 0]
@@ -87,15 +87,15 @@ def test_multiple_entries_chain_in_order():
 
 
 def test_rewires_all_samplers_that_share_the_anchor():
-    graph, meta = _graph("krea2_t2i.json")
+    graph, meta = _graph("ohwx_krea2.json")
 
     apply_lora_stack(graph, (_entry(),), positive_node=meta["positive_node"])
 
-    # Grok Style tiene sampler base (1) y refine (17); ambos consumían la LoRA
+    # Ohwx tiene sampler base (1) y refine (17); ambos consumían la LoRA
     # horneada (100) y ahora consumen el stack del usuario.
     assert graph["1"]["inputs"]["model"] == ["900000", 0]
     assert graph["17"]["inputs"]["model"] == ["900000", 0]
-    assert graph["100"]["inputs"]["lora_name"] == "grokstyle_krea2_v2.safetensors"
+    assert graph["100"]["inputs"]["lora_name"] == "ohwx_krea2.safetensors"
 
 
 def test_does_not_touch_the_seedvr_branch_of_hq_flows():
@@ -109,6 +109,23 @@ def test_does_not_touch_the_seedvr_branch_of_hq_flows():
     # ...y el sampler de restauración SeedVR2 sigue con su UNET, sin el LoRA.
     assert graph["sv:54"]["inputs"]["model"] == ["sv:52", 0]
     assert "900000" not in graph["sv:54"]["inputs"]["model"]
+
+
+def test_minimax_h3_i2v_applies_the_stack_on_the_base_unet():
+    """El turbo de video llega desde el stack; el grafo no lo hornea."""
+    graph, meta = _graph("minimax_h3_i2v.json")
+
+    apply_lora_stack(
+        graph,
+        (_entry("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors", 1.0),),
+        positive_node=meta["positive_node"],
+    )
+
+    # El stack entra sobre el UNET base y alimenta guider + scheduler a la vez.
+    assert graph["900000"]["inputs"]["model"] == ["105:6", 0]
+    assert graph["105:16"]["inputs"]["model"] == ["900000", 0]
+    assert graph["105:9"]["inputs"]["model"] == ["900000", 0]
+    assert graph["105:6"]["class_type"] == "UNETLoader"
 
 
 def test_anchor_detection_prefers_the_positive_sampler():

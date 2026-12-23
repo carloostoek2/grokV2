@@ -17,10 +17,12 @@ from grokbot.providers.comfyui.workflows.resolver import (
     patchable_seed_nodes,
     render,
     reset_workflow_source,
+    steps_for_loras,
 )
 
 
-def test_patchable_seed_nodes_skips_missing_nodes_and_unsupported_inputs():
+def test_patchable_seed_nodes_accepts_seed_and_noise_seed():
+    """``seed`` (KSampler) y ``noise_seed`` (RandomNoise/KSamplerAdvanced) valen."""
     flow = Flow(
         id="custom",
         name="Custom",
@@ -34,17 +36,112 @@ def test_patchable_seed_nodes_skips_missing_nodes_and_unsupported_inputs():
         seed_nodes=("1", "2", "3", "9"),
     )
 
-    assert patchable_seed_nodes(flow) == ("1",)
+    assert patchable_seed_nodes(flow) == ("1", "2")
 
 
-def test_get_flow_grok_style_returns_flow():
-    flow = get_flow("grok_style")
+def test_render_patches_noise_seed_on_random_noise():
+    flow = Flow(
+        id="custom",
+        name="Custom",
+        file="custom.json",
+        graph={
+            "6": {"class_type": "MiniMaxH3ImageToVideo", "inputs": {"prompt": ""}},
+            "10": {"class_type": "RandomNoise", "inputs": {"noise_seed": 42}},
+        },
+        media_type=MediaType.VIDEO,
+        positive_node="6",
+        positive_input="prompt",
+        seed_nodes=("10",),
+    )
+
+    graph = render(flow, "un vídeo", lambda: 7777)
+
+    assert graph["10"]["inputs"]["noise_seed"] == 7777
+    assert graph["6"]["inputs"]["prompt"] == "un vídeo"
+    assert flow.graph["10"]["inputs"]["noise_seed"] == 42
+
+
+def test_get_flow_minimax_h3_i2v_meta_and_steps():
+    """El flujo de video no hornea turbo: el stack de LoRAs fija 4 u 8 pasos."""
+    flow = get_flow("minimax_h3_i2v")
     assert flow is not None
-    assert flow.name == "Grok Style"
+    assert flow.name == "MiniMax H3 Video"
+    assert flow.media_type is MediaType.VIDEO
+    assert flow.positive_node == "105:104"
+    assert flow.positive_input == "prompt"
+    assert flow.seed_nodes == ("105:15",)
+    assert flow.save_nodes == ("92",)
+    assert flow.supports_source is True
+    assert flow.requires_source is True
+    assert flow.source_node == "114"
+    assert flow.source_input == "image"
+    assert flow.steps_node == "105:124"
+    assert dict(flow.lora_steps) == {
+        "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors": 4,
+        "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors": 8,
+    }
+    # El LoRA turbo ya no está horneado: el sampler cuelga del UNET base.
+    assert flow.graph["105:16"]["inputs"]["model"] == ["105:6", 0]
+    assert flow.graph["105:9"]["inputs"]["model"] == ["105:6", 0]
+    assert flow.graph["105:9"]["inputs"]["steps"] == ["105:124", 0]
+    assert not any(
+        node.get("class_type") == "LoraLoaderModelOnly"
+        for node in flow.graph.values()
+    )
+
+
+def test_steps_for_loras_matches_the_turbo_lora_in_the_stack():
+    flow = get_flow("minimax_h3_i2v")
+    assert flow is not None
+
+    assert steps_for_loras(flow, ("style.safetensors",)) is None
+    assert (
+        steps_for_loras(
+            flow,
+            (
+                "style.safetensors",
+                "minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors",
+            ),
+        )
+        == 4
+    )
+    assert (
+        steps_for_loras(
+            flow, ("minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",)
+        )
+        == 8
+    )
+    # Un flujo sin ``lora_steps`` nunca ajusta pasos.
+    plain = get_flow("agil_solo")
+    assert plain is not None
+    assert steps_for_loras(plain, ("style.safetensors",)) is None
+
+
+def test_render_writes_the_requested_steps_into_the_steps_node():
+    flow = get_flow("minimax_h3_i2v")
+    assert flow is not None
+
+    graph = render(flow, "un vídeo", lambda: 7, steps=8)
+
+    assert graph["105:124"]["inputs"]["value"] == 8
+    # Sin ``steps`` se conserva el default del template (20 = modelo base).
+    assert render(flow, "un vídeo", lambda: 7)["105:124"]["inputs"]["value"] == 20
+    assert flow.graph["105:124"]["inputs"]["value"] == 20
+
+
+def test_get_flow_agil_solo_edit_returns_flow():
+    flow = get_flow("agil_solo_edit")
+    assert flow is not None
+    assert flow.name == "Ágil Solo Edit"
     assert flow.media_type is MediaType.IMAGE
-    assert flow.graph["4"]["class_type"] == "CLIPTextEncode"
-    assert flow.save_nodes == ("19",)
-    assert flow.supports_source is False
+    assert flow.supports_source is True
+    assert flow.requires_source is True
+    assert flow.source_node == "1"
+    assert flow.source_input == "image"
+    assert flow.positive_node == "8"
+    assert flow.positive_input == "prompt"
+    assert flow.seed_nodes == ("13",)
+    assert flow.save_nodes == ("15",)
 
 
 def test_get_flow_ohwx_krea2_is_t2i_without_baked_trigger():
@@ -67,20 +164,16 @@ def test_get_flow_ohwx_krea2_is_t2i_without_baked_trigger():
 def test_flows_returns_registered_flows():
     ids = {f.id for f in flows()}
     assert ids == {
-        "grok_style",
-        "grok_style_hq",
-        "donut_face",
         "agil_solo",
-        "agil_solo_hq",
-        "agil_nsfw",
-        "agil_nsfw_hq",
-        "agil_moody",
-        "agil_moody_hq",
-        "agil_edit_qwen",
-        "agil_edit_hq",
+        "agil_solo_edit",
+        "agil_general_edit",
         "agil_edit_nsfw",
-        "grok_edit",
-        "grok_edit_hq",
+        "agil_solo_hq",
+        "agil_moody",
+        "agil_moody_edit",
+        "agil_moody_hq",
+        "agil_edit_hq",
+        "donut_face",
         "wan_i2v",
         "qwen21_t2i",
         "flux1_dev_t2i",
@@ -88,6 +181,11 @@ def test_flows_returns_registered_flows():
         "instantid_sdxl",
         "ohwx_krea2",
         "ohwx_edit",
+        "agil_edit_qwen",
+        "qwen2512_t2i",
+        "minimax_h3_i2v",
+        "minimax_h3_image",
+        "minimax_h3_t2i",
     }
 
 
@@ -114,14 +212,10 @@ def test_krea2_model_files_are_shared_fp8_across_flows():
         turbo_flows.add(flow.id)
 
     assert turbo_flows == {
-        "grok_style",
-        "grok_style_hq",
         "agil_solo",
+        "agil_solo_edit",
+        "agil_general_edit",
         "agil_solo_hq",
-        "agil_nsfw",
-        "agil_nsfw_hq",
-        "grok_edit",
-        "grok_edit_hq",
         "ohwx_krea2",
         "ohwx_edit",
         "donut_face",
@@ -170,7 +264,7 @@ def test_get_flow_unknown_is_none():
 
 
 def test_render_patches_prompt_and_seeds_without_mutating_template():
-    flow = get_flow("grok_style")
+    flow = get_flow("ohwx_krea2")
     seed_values = iter([111, 222])
 
     graph = render(flow, "un gato rojo", lambda: next(seed_values))
@@ -215,36 +309,6 @@ def test_render_agil_solo_patches_prompt_and_seed():
     assert all("_meta" not in node for node in graph.values())
     # La plantilla cacheada no se muta.
     assert flow.graph["5"]["inputs"]["text"] == ""
-    assert flow.graph["8"]["inputs"]["seed"] == 0
-
-
-def test_get_flow_agil_nsfw_has_lora():
-    flow = get_flow("agil_nsfw")
-    assert flow is not None
-    assert flow.name == "Ágil NSFW"
-    assert flow.media_type is MediaType.IMAGE
-    assert flow.positive_node == "5"
-    assert flow.seed_nodes == ("8",)
-    assert flow.save_nodes == ("10",)
-    assert flow.supports_source is False
-    lora = flow.graph["4"]
-    assert lora["class_type"] == "LoraLoader"
-    assert lora["inputs"]["lora_name"] == "Krea2NSFWV4.safetensors"
-    assert lora["inputs"]["strength_model"] == 1.0
-    assert lora["inputs"]["strength_clip"] == 1.0
-    assert flow.graph["8"]["inputs"]["model"] == ["4", 0]
-    assert flow.graph["5"]["inputs"]["clip"] == ["4", 1]
-
-
-def test_render_agil_nsfw_patches_prompt_and_seed():
-    flow = get_flow("agil_nsfw")
-    graph = render(flow, "retrato editorial", lambda: 987)
-    assert graph["5"]["inputs"]["text"] == "retrato editorial"
-    assert graph["8"]["inputs"]["seed"] == 987
-    assert "_meta" not in graph
-    assert all("_meta" not in node for node in graph.values())
-    # El LoRA sigue cableado tras el render y la plantilla no se muta.
-    assert graph["8"]["inputs"]["model"] == ["4", 0]
     assert flow.graph["8"]["inputs"]["seed"] == 0
 
 
@@ -436,28 +500,9 @@ def test_remote_rejects_path_traversal_flow_id():
     assert get_flow("agil_moody/../../x") is None
 
 
-def test_get_flow_agil_edit_qwen_supports_source():
-    flow = get_flow("agil_edit_qwen")
-    assert flow is not None
-    assert flow.id == "agil_edit_qwen"
-    assert flow.supports_source is True
-    assert flow.requires_source is True
-    assert flow.source_node == "78"
-    assert flow.positive_input == "prompt"
-
-
-def test_get_flow_agil_edit_nsfw_supports_source():
-    flow = get_flow("agil_edit_nsfw")
-    assert flow is not None
-    assert flow.id == "agil_edit_nsfw"
-    assert flow.supports_source is True
-    assert flow.requires_source is True
-    assert flow.source_node == "2"
-
-
 def test_txt2img_flows_do_not_require_source():
     """requires_source is only for flows that make no sense without a photo."""
-    for flow_id in ("grok_style", "agil_solo", "agil_moody", "qwen21_t2i", "flux1_dev_t2i", "ohwx_krea2"):
+    for flow_id in ("agil_solo", "agil_moody", "qwen21_t2i", "flux1_dev_t2i", "ohwx_krea2"):
         flow = get_flow(flow_id)
         assert flow.supports_source is False, flow_id
         assert flow.requires_source is False, flow_id
@@ -477,48 +522,90 @@ def test_face_detail_and_instantid_require_source():
     assert instant.requires_source is True
     assert instant.media_type is MediaType.IMAGE
 
-def test_get_flow_grok_edit_edits_and_keeps_grok_style():
-    """Grok Style Edit: Krea2 instruction editing (krea2edit) + grokstyle LoRA."""
-    flow = get_flow("grok_edit")
+def test_get_flow_agil_solo_edit_edits_with_identity_only():
+    """Ágil Solo Edit: Krea2 instruction editing sin LoRA de estilo."""
+    flow = get_flow("agil_solo_edit")
     assert flow is not None
-    assert flow.name == "Grok Style Edit"
+    assert flow.name == "Ágil Solo Edit"
     assert flow.media_type is MediaType.IMAGE
     assert flow.supports_source is True
     assert flow.requires_source is True
     assert flow.source_node == "1"
     assert flow.source_input == "image"
-    # El prompt es una INSTRUCCIÓN: va al grounded encode (input "prompt"), no a CLIPTextEncode.
+    # El prompt es una INSTRUCCIÓN: va al grounded encode (input "prompt").
     assert flow.positive_node == "8"
     assert flow.positive_input == "prompt"
     assert flow.seed_nodes == ("13",)
     assert flow.save_nodes == ("15",)
 
     g = flow.graph
-    # Arquitectura krea2edit: el parche recibe el latente de la fuente y el target latente.
+    # Arquitectura krea2edit: el patch recibe el latente de la fuente.
     assert g["7"]["class_type"] == "Krea2EditModelPatch"
     assert g["7"]["inputs"]["source_latent"] == ["10", 0]
-    assert g["7"]["inputs"]["target_latent"] == ["11", 0]
     assert g["10"]["class_type"] == "VAEEncode"
     assert g["11"]["class_type"] == "EmptySD3LatentImage"
     # Positivo y negativo son grounded encodes (el text encoder VE la imagen).
     assert g["8"]["class_type"] == "Krea2EditGroundedEncode"
     assert g["9"]["class_type"] == "Krea2EditGroundedEncode"
-    assert g["8"]["inputs"]["image"] == ["1", 0]
+    assert g["8"]["inputs"]["image"] == ["20", 0]
     assert g["13"]["inputs"]["positive"] == ["8", 0]
     assert g["13"]["inputs"]["negative"] == ["9", 0]
-    # Turbo: 10 pasos, cfg 1.
-    assert g["13"]["inputs"]["steps"] == 10
+    # Optimización 2026-11-30 (workflow del autor): la fuente se reescala a 1024
+    # de alto y el latente objetivo toma su tamaño (aspecto de la fuente).
+    assert g["20"]["class_type"] == "ResizeImageMaskNode"
+    assert g["20"]["inputs"]["resize_type"] == "scale height"
+    assert g["20"]["inputs"]["resize_type.height"] == 1024
+    assert g["20"]["inputs"]["scale_method"] == "area"
+    assert g["20"]["inputs"]["input"] == ["1", 0]
+    assert g["21"]["class_type"] == "GetImageSize"
+    assert g["21"]["inputs"]["image"] == ["20", 0]
+    assert g["11"]["inputs"]["width"] == ["21", 0]
+    assert g["11"]["inputs"]["height"] == ["21", 1]
+    assert g["10"]["inputs"]["pixels"] == ["20", 0]
+    assert g["7"]["inputs"]["source_image"] == ["20", 0]
+    assert "12" not in g
+    # Turbo: 8 pasos, cfg 1, euler/simple.
+    assert g["13"]["inputs"]["steps"] == 8
     assert g["13"]["inputs"]["cfg"] == 1.0
-    # Las dos LoRAs apiladas: identidad (habilita editar) y grokstyle (el look).
-    assert g["5"]["class_type"] == "LoraLoaderModelOnly"
-    assert g["5"]["inputs"]["lora_name"] == "krea2/krea2_identity_edit_v1_2.safetensors"
-    assert g["6"]["inputs"]["lora_name"] == "grokstyle_krea2_v2.safetensors"
-    assert g["6"]["inputs"]["model"] == ["5", 0]
-    assert g["7"]["inputs"]["model"] == ["6", 0]
+    assert g["13"]["inputs"]["sampler_name"] == "euler"
+    # Ajuste del autor (2026-11-30): ref_boost 2 y target_latent cableado.
+    assert g["7"]["inputs"]["ref_boost"] == 2
+    assert g["7"]["inputs"]["target_latent"] == ["11", 0]
+    assert g["13"]["inputs"]["scheduler"] == "simple"
+    # Una sola LoRA: identidad v2. Ni grokstyle ni la NSFW.
+    loras = [
+        n["inputs"]["lora_name"]
+        for n in g.values()
+        if n.get("class_type") == "LoraLoaderModelOnly"
+    ]
+    assert loras == ["krea2_identity_edit_v2.safetensors"]
+    assert g["5"]["inputs"]["model"] == ["2", 0]
+    assert g["7"]["inputs"]["model"] == ["5", 0]
+    assert g["13"]["inputs"]["model"] == ["7", 0]
 
 
-def test_render_grok_edit_patches_instruction():
-    flow = get_flow("grok_edit")
+def test_get_flow_agil_moody_edit_clones_solo_edit_with_moody_unet():
+    """Ágil Moody Edit: el mismo grafo que Ágil Solo Edit, solo cambia el UNET."""
+    solo = get_flow("agil_solo_edit")
+    moody = get_flow("agil_moody_edit")
+    assert moody is not None
+    assert moody.name == "Ágil Moody Edit"
+    assert (moody.supports_source, moody.requires_source) == (True, True)
+    assert moody.positive_node == solo.positive_node
+    assert moody.positive_input == solo.positive_input
+    assert moody.seed_nodes == solo.seed_nodes
+    assert moody.save_nodes == solo.save_nodes
+    assert moody.source_node == solo.source_node == "1"
+    g_solo, g_moody = dict(solo.graph), dict(moody.graph)
+    assert g_moody["2"]["inputs"]["unet_name"] == (
+        "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
+    )
+    del g_solo["2"], g_moody["2"]
+    assert g_moody == g_solo
+
+
+def test_render_agil_solo_edit_patches_instruction():
+    flow = get_flow("agil_solo_edit")
     graph = render(flow, "Change the background to a beach at sunset.", lambda: 77)
     assert graph["8"]["inputs"]["prompt"] == "Change the background to a beach at sunset."
     assert graph["13"]["inputs"]["seed"] == 77
@@ -566,3 +653,101 @@ def test_get_flow_wan_i2v_supports_source_video():
     assert flow.source_node == "1"
     assert flow.source_input == "image"
 
+
+
+# ---------------------------------------------------------------------------
+# Allowlist de menú por box (COMFYUI_MENU_FLOWS): un box con pocos pesos debe
+# enseñar solo los flujos que puede correr, sin tocar el catálogo del perfil.
+# ---------------------------------------------------------------------------
+
+
+def test_active_flow_ids_sin_perfil_ni_menu_es_none():
+    configure_workflow_source(source="embed", host="")
+
+    assert resolver_mod.active_flow_ids() is None
+
+
+def test_active_flow_ids_menu_sin_perfil_devuelve_el_menu():
+    configure_workflow_source(
+        source="embed", host="", flows="agil_solo, agil_solo_edit"
+    )
+
+    assert resolver_mod.active_flow_ids() == frozenset(
+        {"agil_solo", "agil_solo_edit"}
+    )
+
+
+def test_active_flow_ids_menu_interseccion_con_perfil():
+    configure_workflow_source(
+        source="embed", host="", profile="a100", flows="agil_solo,agil_solo_edit"
+    )
+
+    assert resolver_mod.active_flow_ids() == frozenset(
+        {"agil_solo", "agil_solo_edit"}
+    )
+
+
+def test_active_flow_ids_menu_descarta_flujos_fuera_del_perfil():
+    configure_workflow_source(
+        source="embed", host="", profile="t4", flows="agil_solo,agil_edit_hq"
+    )
+
+    assert resolver_mod.active_flow_ids() == frozenset({"agil_solo"})
+
+
+def test_active_flow_ids_reconfigure_sin_menu_limpia_allowlist():
+    configure_workflow_source(source="embed", host="", flows="agil_solo")
+    configure_workflow_source(source="embed", host="", profile="a100")
+
+    assert resolver_mod.active_flow_ids() == frozenset(
+        resolver_mod.load_profiles()["a100"].flows
+    )
+
+
+# --- Expansor de prompt (PE) ---------------------------------------------------
+
+def test_render_prompt_expander_switch_minimax():
+    """``prompt_expander=False`` apaga el booleano del PE sin tocar el prompt."""
+    configure_workflow_source(source="embed", host="", profile="a100")
+    flow = get_flow("minimax_h3_image")
+    assert flow is not None and flow.prompt_expander_node == "61"
+
+    on = render(flow, "hola", lambda: 7)
+    off = render(flow, "hola", lambda: 7, prompt_expander=False)
+
+    assert on["61"]["inputs"]["value"] is True
+    assert off["61"]["inputs"]["value"] is False
+    assert off["43"]["inputs"]["value"] == "hola"
+    # La plantilla cacheada no se muta.
+    assert flow.graph["61"]["inputs"]["value"] is True
+
+
+def test_render_prompt_expander_flag_ignored_without_pe():
+    configure_workflow_source(source="embed", host="", profile="a100")
+    flow = get_flow("agil_solo")
+    assert flow is not None and flow.prompt_expander_node is None
+
+    graph = render(flow, "hola", lambda: 7, prompt_expander=False)
+
+    assert graph["5"]["inputs"]["text"] == "hola"
+
+
+def test_supports_prompt_expander_only_for_declared_flows():
+    configure_workflow_source(source="embed", host="", profile="a100")
+
+    assert resolver_mod.supports_prompt_expander("minimax_h3_image") is True
+    assert resolver_mod.supports_prompt_expander("minimax_h3_t2i") is True
+    assert resolver_mod.supports_prompt_expander("agil_solo") is False
+    assert resolver_mod.supports_prompt_expander("no_existe") is False
+
+
+def test_prompt_text_node_declared_only_by_minimax_image_flows():
+    """The node publishing the effective prompt (``PreviewAny``) is 37."""
+    configure_workflow_source(source="embed", host="", profile="a100")
+
+    for flow_id in ("minimax_h3_image", "minimax_h3_t2i"):
+        flow = get_flow(flow_id)
+        assert flow is not None and flow.prompt_text_node == "37"
+
+    flow = get_flow("agil_solo")
+    assert flow is not None and flow.prompt_text_node is None
