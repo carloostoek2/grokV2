@@ -43,58 +43,6 @@ def test_refine_keyboards():
     assert flat_callback_data(kb.refining_keyboard()) == ["refine_noop"]
 
 
-def test_variables_menu_keyboard():
-    lists = {"poses": ["de pie"], "angles": [], "actions": []}
-    labels = {"poses": "Poses", "angles": "Ángulos", "actions": "Acciones"}
-    data = flat_callback_data(kb.variables_menu_keyboard(lists, labels))
-    assert data[:3] == ["var:open:poses", "var:open:angles", "var:open:actions"]
-    assert data[3] == "var:fam:list"
-    assert data[4:6] == ["var:tmpl", "var:packs"]
-    assert data[-1] == "var:close"
-
-
-def test_variables_list_keyboard():
-    data = flat_callback_data(kb.variables_list_keyboard("poses"))
-    assert data == [
-        "var:add:poses",
-        "var:edit:poses",
-        "var:del:poses",
-        "var:back",
-        "var:close",
-    ]
-
-
-def test_variables_picker_keyboard():
-    data = flat_callback_data(kb.variables_picker_keyboard("poses", ["de pie", "sentada"], "edit"))
-    assert data[:2] == ["var:item:edit:poses:0", "var:item:edit:poses:1"]
-    assert data[-1] == "var:open:poses"
-    assert flat_callback_data(kb.variables_cancel_keyboard()) == ["var:cancel"]
-
-
-def test_packages_keyboards():
-    data = flat_callback_data(kb.packages_keyboard(["2b_outfits"]))
-    assert data == ["var:pack:view:2b_outfits", "var:pack:new", "var:pack:back"]
-    lst = {"poses": ["a", "b"], "angles": ["c"]}
-    view_active = flat_callback_data(kb.package_view_keyboard("2b_outfits", "2b_outfits", lst))
-    assert view_active == [
-        "var:pack:list:2b_outfits:0",
-        "var:pack:list:2b_outfits:1",
-        "var:pack:export:2b_outfits",
-        "var:pack:del:2b_outfits",
-        "var:packs",
-        "var:pack:back",
-    ]
-    view_inactive = flat_callback_data(kb.package_view_keyboard("otro", "2b_outfits"))
-    assert view_inactive == [
-        "var:pack:export:otro",
-        "var:pack:activate:otro",
-        "var:pack:del:otro",
-        "var:packs",
-        "var:pack:back",
-    ]
-    assert flat_callback_data(kb.package_list_keyboard("otro")) == ["var:pack:view:otro"]
-
-
 def test_comfy_result_keyboard_is_stage_gated():
     grok = flat_callback_data(kb.comfy_result_keyboard("agil_solo"))
     assert grok == ["regen", "pipe:edit", "pipe:detail", "pipe:retake"]

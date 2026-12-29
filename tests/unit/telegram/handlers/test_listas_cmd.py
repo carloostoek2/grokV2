@@ -1,14 +1,11 @@
-"""Tests del panel `/listas` (item 5, handlers/listas_cmd.py).
+"""Tests del menú admin `/listas` sobre el framework `telegram/menu/`.
 
-Autorización (variables_admin_ids / allowed_telegram_ids), navegación,
-CRUD add/edit/del + plantilla (entradas de texto FSM), sección de paquetes
-(ver/activar/eliminar) y la degradación D8 de "crear paquete pegando JSON".
+Árbol: inicio → Listas / Familias / Paquetes / Plantilla. Pickers paginados
+(sin corte en 90) y confirmaciones antes de eliminar ítems o paquetes.
 0 red / 0 ``unittest.mock``. Fixtures anonimizados.
 """
 
 from __future__ import annotations
-
-import json
 
 from aiogram import Bot
 
@@ -22,577 +19,336 @@ from conftest import (
     make_deps,
     make_dispatcher,
     make_photo_message,
-    make_registry,
     message_update,
     text_message,
 )
-from grokbot.telegram.fsm_states import VarStates
 
 _UID = USER_ID
 _CHAT = CHAT_ID
+_OTHER = 222222222
 _BOT = Bot("42:TEST")
+_STALE = "Esta pantalla ya no está activa. Usa /listas para empezar de nuevo."
+_DENY_PRIVATE = "La administración de variables solo está disponible en chats privados."
+_DENY_ADMIN = "No tienes permiso para administrar las variables."
 
 
-def _default_variables():
-    return FakeVariablesRepo(
-        lists={
-            "poses": ["de pie", "sentada"],
-            "angles": ["frontal", "perfil"],
-            "actions": ["mirando a cámara"],
-        }
-    )
-
-
-async def _open_listas(deps=None):
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+async def _open(deps=None):
     deps = deps if deps is not None else make_deps()
     dp, deps = make_dispatcher(deps)
     await dp.feed_update(_BOT, message_update(text_message("/listas")))
-    return dp, deps
+    mid = deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+    return dp, deps, mid
 
 
-def _panel_id(deps) -> int:
-    return deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+def _panel(deps) -> dict:
+    for call in reversed(deps.gateway.calls):
+        if call["method"] in ("send_message", "edit_message_text"):
+            return call
+    raise AssertionError("sin panel")
 
 
-def _last_answer(deps) -> dict:
+def _labels(call) -> list[str]:
+    markup = call["reply_markup"]
+    return [b.text for row in markup.inline_keyboard for b in row] if markup else []
+
+
+def _data_for(call, prefix: str) -> str:
+    for row in call["reply_markup"].inline_keyboard:
+        for b in row:
+            if b.text.startswith(prefix):
+                return b.callback_data
+    raise AssertionError(f"botón {prefix!r} no encontrado en {_labels(call)}")
+
+
+def _answer(deps) -> dict:
     return deps.gateway.calls_by_method("answer_callback")[-1]
 
 
-def _last_edit_text(deps) -> dict:
-    return deps.gateway.calls_by_method("edit_message_text")[-1]
+def _sends(deps) -> list[str]:
+    return [c["text"] for c in deps.gateway.calls_by_method("send_message")]
 
 
-async def _cb(dp, data: str, mid: int) -> None:
-    await dp.feed_update(_BOT, callback_update(callback_query(data, message_id=mid)))
+async def _tap(dp, deps, mid, data: str, *, user_id: int = _UID, chat_type: str = "private") -> dict:
+    await dp.feed_update(
+        _BOT, callback_update(callback_query(data, message_id=mid, user_id=user_id, chat_type=chat_type))
+    )
+    return _answer(deps)
 
 
-# --------------------------------------------------------------------------- #
-# Autorización y guards
-# --------------------------------------------------------------------------- #
-async def test_listas_menu_shows_lists_and_buttons():
-    dp, deps = await _open_listas()
-    sent = deps.gateway.calls_by_method("send_message")[-1]
-    assert sent["text"].startswith("<b>🎛 Listas de variables</b>")
-    data = flat_callback_data(sent["reply_markup"])
-    assert "var:open:poses" in data
-    assert "var:open:angles" in data
-    assert "var:open:actions" in data
+async def _press(dp, deps, mid, prefix: str) -> dict:
+    return await _tap(dp, deps, mid, _data_for(_panel(deps), prefix))
 
 
-async def test_listas_denied_for_non_admin_message():
-    deps = make_deps(variables_admin_ids={222})
-    dp, deps = make_dispatcher(deps)
-    await dp.feed_update(_BOT, message_update(text_message("/listas")))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "No tienes permiso para administrar las variables."
+async def _say(dp, text: str, *, message_id: int = 50) -> None:
+    await dp.feed_update(_BOT, message_update(text_message(text, message_id=message_id)))
 
 
-async def test_listas_denied_for_non_admin_callback():
-    deps = make_deps(variables_admin_ids={222})
-    dp, deps = make_dispatcher(deps)
-    await _cb(dp, "var:open:poses", mid=10)
-    ans = _last_answer(deps)
-    assert ans["text"] == "No tienes permiso para administrar las variables."
-    assert ans["show_alert"] is True
-
-
-async def test_listas_allowed_for_explicit_admin():
-    deps = make_deps(variables_admin_ids={_UID})
-    dp, deps = await _open_listas(deps)
-    sent = deps.gateway.calls_by_method("send_message")[-1]
-    assert sent["text"].startswith("<b>🎛 Listas de variables</b>")
-
-
-async def test_listas_denied_in_group():
-    deps = make_deps()
-    dp, deps = make_dispatcher(deps)
-    await dp.feed_update(_BOT, message_update(text_message("/listas", chat_type="group")))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == (
-        "La administración de variables solo está disponible en chats privados."
+def _pack_repo(*, active: str | None = "2b_outfits") -> FakeVariablesRepo:
+    return FakeVariablesRepo(
+        lists={"poses": ["de pie"], "angles": ["frontal"], "actions": ["sonriendo"]},
+        packages={
+            "2b_outfits": {
+                "name": "2b_outfits",
+                "lists": {"poses": ["de pie"], "angles": ["frontal"], "actions": ["sonriendo"]},
+                "template": "t {pose}",
+            },
+            "otro": {
+                "name": "otro",
+                "lists": {"poses": ["sentada"], "angles": ["perfil"], "actions": ["saltando"]},
+                "template": "o {pose}",
+            },
+        },
+        active_package=active,
     )
 
 
 # --------------------------------------------------------------------------- #
-# Navegación open / close / cancel
+# Guards / inicio / navegación
 # --------------------------------------------------------------------------- #
-async def test_open_list_shows_items():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:open:poses", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>📌 Poses</b> — 2 opcione")
-    assert "1. de pie" in edit["text"]
-    assert "2. sentada" in edit["text"]
-    data = flat_callback_data(edit["reply_markup"])
-    assert "var:add:poses" in data
+async def test_listas_home_and_guards():
+    dp, deps, mid = await _open()
+    sent = _panel(deps)
+    assert sent["text"].startswith("<b>🎛 Listas</b>")
+    assert _labels(sent)[:4] == ["📋 Listas ▸", "👪 Familias ▸", "📦 Paquetes ▸", "✏️ Plantilla ▸"]
+    assert flat_callback_data(sent["reply_markup"]) == [
+        "var:lists:~open",
+        "var:families:~open",
+        "var:packages:~open",
+        "var:tmpl:~open",
+        "var:_:~close",
+    ]
+
+    dp_g, deps_g = make_dispatcher(make_deps())
+    await dp_g.feed_update(_BOT, message_update(text_message("/listas", chat_type="group")))
+    assert _sends(deps_g)[-1] == _DENY_PRIVATE
+
+    dp_na, deps_na = make_dispatcher(make_deps(variables_admin_ids={_OTHER}))
+    await dp_na.feed_update(_BOT, message_update(text_message("/listas")))
+    assert _sends(deps_na)[-1] == _DENY_ADMIN
+
+    ans = await _tap(dp, deps, mid, "var:lists:~open", chat_type="group")
+    assert (ans["text"], ans["show_alert"]) == (_DENY_PRIVATE, True)
 
 
-async def test_close_clears_panel():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:close", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"] == "Panel de variables cerrado."
-    assert edit["reply_markup"] is None
+async def test_listas_admin_callback_denied_and_allowed():
+    deps = make_deps(variables_admin_ids={_OTHER})
+    dp, deps, mid = await _open(make_deps(variables_admin_ids={_UID}))
+    ans = await _tap(dp, deps, mid, "var:lists:~open", user_id=_OTHER)
+    assert (ans["text"], ans["show_alert"]) == (_DENY_ADMIN, True)
+    ans = await _tap(dp, deps, mid, "var:lists:~open", user_id=_UID)
+    assert ans["show_alert"] is False
 
 
-async def test_stale_callback_wrong_message_id():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:open:poses", mid + 3)
-    ans = _last_answer(deps)
-    assert ans["text"] == "Esta pantalla ya no está activa. Usa /listas para empezar de nuevo."
-    assert ans["show_alert"] is True
-
-
-# --------------------------------------------------------------------------- #
-# Añadir (entrada de texto FSM)
-# --------------------------------------------------------------------------- #
-async def test_add_item_updates_list():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:add:poses", mid)
-    assert _last_edit_text(deps)["text"].startswith("➕ <b>Añadir a Poses</b>")
-    await dp.feed_update(_BOT, message_update(text_message("sentada elegante", message_id=40)))
-    assert "sentada elegante" in deps.variables.get_list("poses")
-    # El panel se refrescó con un mensaje nuevo (lista + teclado).
-    sent = deps.gateway.calls_by_method("send_message")[-1]
-    assert sent["text"].startswith("<b>📌 Poses</b> — 3 opcione")
-    assert "3. sentada elegante" in sent["text"]
-
-
-async def test_add_duplicate_item_error():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:add:poses", mid)
-    await dp.feed_update(_BOT, message_update(text_message("de pie", message_id=41)))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "Ese elemento ya existe en la lista."
-
-
-async def test_add_short_item_error():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:add:poses", mid)
-    await dp.feed_update(_BOT, message_update(text_message("a", message_id=42)))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert "mínimo" in texts[-1].lower() or "corto" in texts[-1].lower()
-
-
-async def test_cancel_returns_to_list():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:add:poses", mid)
-    await _cb(dp, "var:cancel", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>📌 Poses</b>")
+async def test_close_and_stale_panel():
+    dp, deps, mid = await _open()
+    ans = await _tap(dp, deps, mid + 9, "var:lists:~open")
+    assert (ans["text"], ans["show_alert"]) == (_STALE, True)
+    await _press(dp, deps, mid, "✖ Cerrar")
+    assert _panel(deps)["text"] == "Panel de variables cerrado."
+    assert _panel(deps)["reply_markup"] is None
+    assert (await _tap(dp, deps, mid, "var:lists:~open"))["text"] == _STALE
 
 
 # --------------------------------------------------------------------------- #
-# Editar / Eliminar (picker + entradas FSM)
+# Listas CRUD + paginación + confirmación
 # --------------------------------------------------------------------------- #
-async def test_edit_item_updates_list():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:edit:poses", mid)
-    picker = _last_edit_text(deps)
-    assert picker["text"].startswith("<b>Editar Poses</b>")
-    await _cb(dp, "var:item:edit:poses:0", mid)
-    assert "Actual: de pie" in _last_edit_text(deps)["text"]
-    await dp.feed_update(_BOT, message_update(text_message("de pie elegante", message_id=50)))
-    assert deps.variables.get_list("poses") == ["de pie elegante", "sentada"]
+async def test_open_list_add_edit_and_cancel():
+    dp, deps, mid = await _open()
+    await _press(dp, deps, mid, "📋 Listas")
+    await _press(dp, deps, mid, "Poses")
+    assert "<b>📌 Poses</b>" in _panel(deps)["text"]
+
+    # Añadir: error corto, éxito, error duplicado
+    await _press(dp, deps, mid, "➕ Añadir")
+    assert deps.menus.awaiting_input(_UID) is not None
+    await _say(dp, "a")
+    assert "corto" in _sends(deps)[-1].lower()
+    await _say(dp, "en cuclillas")
+    assert "en cuclillas" in deps.manage_lists.get_list("poses")
+    assert deps.menus.awaiting_input(_UID) is None
+
+    await _press(dp, deps, mid, "➕ Añadir")
+    await _say(dp, "en cuclillas")
+    assert "ya existe" in _sends(deps)[-1].lower()
+    await _say(dp, "/cancelar")
+    assert deps.menus.awaiting_input(_UID) is None
+    assert "<b>📌 Poses</b>" in _panel(deps)["text"]
+
+    # Editar
+    await _press(dp, deps, mid, "✏️ Editar")
+    await _press(dp, deps, mid, "1. de pie")
+    await _say(dp, "sentada")
+    assert "no se pudo editar" in _sends(deps)[-1].lower()
+    await _say(dp, "de rodillas")
+    assert deps.manage_lists.get_list("poses")[0] == "de rodillas"
 
 
-async def test_edit_item_already_exists_error():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:edit:poses", mid)
-    await _cb(dp, "var:item:edit:poses:1", mid)  # "sentada"
-    await dp.feed_update(_BOT, message_update(text_message("de pie", message_id=51)))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "No se pudo editar (¿elemento eliminado o duplicado?)."
+async def test_delete_item_asks_confirmation():
+    dp, deps, mid = await _open()
+    await _press(dp, deps, mid, "📋 Listas")
+    await _press(dp, deps, mid, "Poses")
+    await _press(dp, deps, mid, "🗑 Eliminar")
+    await _press(dp, deps, mid, "1. de pie")
+    assert "¿Eliminar elemento 1?" in _panel(deps)["text"]
+    await _press(dp, deps, mid, "Cancelar")
+    assert "de pie" in deps.manage_lists.get_list("poses")
+    await _press(dp, deps, mid, "1. de pie")
+    ans = await _press(dp, deps, mid, "✔ Sí")
+    assert "de pie" not in deps.manage_lists.get_list("poses")
+    assert "Eliminado:" in ans["text"]
 
 
-async def test_delete_item_updates_list():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:del:poses", mid)
-    picker = _last_edit_text(deps)
-    assert picker["text"].startswith("<b>Eliminar Poses</b>")
-    await _cb(dp, "var:item:del:poses:1", mid)
-    assert _last_answer(deps)["text"] == "Eliminado: sentada"
-    assert deps.variables.get_list("poses") == ["de pie"]
-    assert _last_edit_text(deps)["text"].startswith("<b>📌 Poses</b> — 1 opcion")
+async def test_list_picker_paginates_past_90_items():
+    items = [f"pose_{n:03d}" for n in range(105)]
+    repo = FakeVariablesRepo(lists={"poses": items, "angles": ["a"], "actions": ["b"]})
+    dp, deps, mid = await _open(make_deps(variables=repo))
+    await _press(dp, deps, mid, "📋 Listas")
+    await _press(dp, deps, mid, "Poses")
+    await _press(dp, deps, mid, "✏️ Editar")
+    assert "1/11" in _labels(_panel(deps))
+    await _tap(dp, deps, mid, "var:list_edit_pick:~pg:items.10")
+    labels = _labels(_panel(deps))
+    assert any("pose_104" in lbl for lbl in labels)
 
 
 # --------------------------------------------------------------------------- #
-# Plantilla (entrada FSM)
+# Plantilla (incluye foto+caption y no-generación)
 # --------------------------------------------------------------------------- #
-async def test_template_update_refreshes_menu():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:tmpl", mid)
-    assert _last_edit_text(deps)["text"].startswith("✏️ <b>Plantilla del prompt</b>")
-    new_template = "{action} — {pose} — {angle}"
-    await dp.feed_update(_BOT, message_update(text_message(new_template, message_id=60)))
-    assert deps.variables.get_template() == new_template
-    sent = deps.gateway.calls_by_method("send_message")[-1]
-    assert "<code>{action} — {pose} — {angle}</code>" in sent["text"]
+async def test_template_text_and_validation():
+    dp, deps, mid = await _open()
+    await _press(dp, deps, mid, "✏️ Plantilla")
+    await _say(dp, "ab")
+    assert "demasiado corta" in _sends(deps)[-1].lower()
+    await _say(dp, "nueva plantilla {pose} {angle} {action}")
+    assert deps.variables.get_template() == "nueva plantilla {pose} {angle} {action}"
+    assert _panel(deps)["text"].startswith("<b>🎛 Listas</b>")
 
 
-async def test_template_too_short_error():
-    dp, deps = await _open_listas()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:tmpl", mid)
-    await dp.feed_update(_BOT, message_update(text_message("ab", message_id=61)))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "La plantilla es demasiado corta."
-
-
-async def test_template_photo_caption_saves_without_generation():
-    """Foto+caption en VarStates.template guarda plantilla; no encola /prompt edit.
-
-    Regresión Ágil Edit / supports_source: sin este guard, handle_photo_caption
-    trataba el caption como instrucción de edición.
-    """
-    registry = make_registry()
-    comfy = registry.provider("comfyui")
-    deps = make_deps(registry=registry)
+async def test_template_photo_caption_and_no_caption_do_not_generate():
+    deps = make_deps()
     deps.update_config.set_model(_UID, "comfyui")
     deps.update_config.set_comfyui(_UID, model="agil_solo_edit")
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:tmpl", mid)
-    assert await _fsm_state(dp) == VarStates.template.state
-    new_template = "{action} — {pose} — {angle} via caption"
+    dp, deps, mid = await _open(deps)
+    await _press(dp, deps, mid, "✏️ Plantilla")
+    assert deps.menus.awaiting_input(_UID) is not None
+
+    # Foto sin caption: no genera
+    await dp.feed_update(_BOT, message_update(make_photo_message(caption=None, message_id=60)))
+    assert deps.gateway.calls_by_method("send_photo") == []
+    assert deps.menus.awaiting_input(_UID) is not None
+
+    # Foto con caption: guarda plantilla sin generar
     await dp.feed_update(
         _BOT,
-        message_update(make_photo_message(caption=new_template, message_id=62)),
+        message_update(make_photo_message(caption="tpl {pose} {angle} {action}", message_id=61)),
     )
-    assert deps.variables.get_template() == new_template
-    assert comfy.generate_count == 0
-    assert await _fsm_state(dp) == VarStates.menu.state
-    # No status de edición.
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert not any(t.startswith("Editando imagen") for t in texts)
-
-
-async def test_template_text_with_agil_edit_saves_without_generation():
-    """Texto en VarStates.template + flujo Ágil Edit → plantilla, sin generate."""
-    registry = make_registry()
-    comfy = registry.provider("comfyui")
-    deps = make_deps(registry=registry)
-    deps.update_config.set_model(_UID, "comfyui")
-    deps.update_config.set_comfyui(_UID, model="agil_solo_edit")
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:tmpl", mid)
-    new_template = "{pose}, {angle}, {action} NSFW template ok"
-    await dp.feed_update(_BOT, message_update(text_message(new_template, message_id=63)))
-    assert deps.variables.get_template() == new_template
-    assert comfy.generate_count == 0
-    assert not any(
-        c["text"].startswith("Editando imagen") or c["text"].startswith("Generando")
-        for c in deps.gateway.calls_by_method("send_message")
-        if isinstance(c.get("text"), str)
-    )
-
-
-async def test_template_photo_no_caption_does_not_generate():
-    """Foto sin caption mientras se espera plantilla: silencio, sin edit hint."""
-    registry = make_registry()
-    comfy = registry.provider("comfyui")
-    deps = make_deps(registry=registry)
-    deps.update_config.set_model(_UID, "comfyui")
-    deps.update_config.set_comfyui(_UID, model="agil_solo_edit")
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:tmpl", mid)
-    before = deps.variables.get_template()
-    await dp.feed_update(_BOT, message_update(make_photo_message(message_id=64)))
-    assert deps.variables.get_template() == before
-    assert await _fsm_state(dp) == VarStates.template.state
-    assert comfy.generate_count == 0
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert not any("Para editar una imagen" in t for t in texts)
-    assert not any(t.startswith("Editando imagen") for t in texts)
+    assert deps.variables.get_template() == "tpl {pose} {angle} {action}"
+    assert deps.gateway.calls_by_method("send_photo") == []
+    assert deps.menus.awaiting_input(_UID) is None
 
 
 # --------------------------------------------------------------------------- #
-# Paquetes (ver / activar / eliminar / D8 crear)
+# Paquetes
 # --------------------------------------------------------------------------- #
-def _packed_variables():
-    return FakeVariablesRepo(
-        lists={
-            "poses": ["de pie", "sentada"],
-            "angles": ["frontal"],
-            "actions": ["sonriendo"],
-        },
-        packages={
-            "fiesta": {
-                "lists": {
-                    "poses": ["de pie", "saltando"],
-                    "angles": ["frontal"],
-                    "actions": ["celebrar"],
-                },
-                "template": "{pose} en la {action}",
-            },
-            "segundo": {
-                "lists": {"poses": ["corriendo"]},
-                "template": "{pose}",
-            },
-        },
-    )
+async def test_packages_view_items_export_activate_and_delete():
+    dp, deps, mid = await _open(make_deps(variables=_pack_repo()))
+    await _press(dp, deps, mid, "📦 Paquetes")
+    labels = _labels(_panel(deps))
+    assert any("2b_outfits ✅" in lbl for lbl in labels)
+    assert any("otro" in lbl for lbl in labels)
 
-
-async def test_packages_screen_lists_packages():
-    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>📦 Paquetes de variables</b>")
-    assert "Activo: <i>personalizado (editado a mano)</i>" in edit["text"]
-    # Los paquetes se listan como botones (teclado), no en el texto.
-    data = flat_callback_data(edit["reply_markup"])
-    assert "var:pack:view:fiesta" in data
-    assert "var:pack:view:segundo" in data
-    assert "var:pack:new" in data
-
-
-async def test_package_view_and_activate():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>📦 fiesta</b>")
-    await _cb(dp, "var:pack:activate:fiesta", mid)
-    assert _last_answer(deps)["text"] == "✅ Paquete activado: fiesta"
-    assert deps.variables.active_package_name() == "fiesta"
-    # El payload activo reemplazó las listas activas.
-    assert deps.variables.get_list("poses") == ["de pie", "saltando"]
-
-
-async def test_package_view_offers_field_items_and_export():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    data = flat_callback_data(_last_edit_text(deps)["reply_markup"])
-    # Un botón por campo del paquete (aunque no esté activo) + exportación.
-    assert "var:pack:list:fiesta:0" in data
-    assert "var:pack:list:fiesta:1" in data
-    assert "var:pack:export:fiesta" in data
-    assert "var:pack:activate:fiesta" in data
-
-
-async def test_package_field_items_view_without_activation():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    await _cb(dp, "var:pack:list:fiesta:0", mid)  # poses del paquete inactivo
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>📦 fiesta · Poses</b> — 2 opcione")
-    assert "1. de pie" in edit["text"]
-    assert "2. saltando" in edit["text"]
-    assert flat_callback_data(edit["reply_markup"]) == ["var:pack:view:fiesta"]
-    # Ver el paquete no lo activa ni toca el archivo activo.
-    assert deps.variables.active_package_name() is None
-    assert deps.variables.get_list("poses") == ["de pie", "sentada"]
-
-
-async def test_package_field_items_back_to_package_view():
-    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    await _cb(dp, "var:pack:list:fiesta:1", mid)
-    assert "1. frontal" in _last_edit_text(deps)["text"]
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    assert _last_edit_text(deps)["text"].startswith("<b>📦 fiesta</b>")
-
-
-async def test_package_field_items_missing_index_shows_notice():
-    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    await _cb(dp, "var:pack:list:fiesta:9", mid)
-    assert _last_edit_text(deps)["text"] == "<b>📦 Ese campo ya no existe en el paquete.</b>"
-
-
-async def test_package_export_sends_json_document():
-    dp, deps = await _open_listas(make_deps(variables=_packed_variables()))
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:fiesta", mid)
-    await _cb(dp, "var:pack:export:fiesta", mid)
-    doc = deps.gateway.calls_by_method("send_document")[-1]
-    assert doc["filename"] == "fiesta.json"
-    payload = json.loads(doc["document"].decode("utf-8"))
-    assert payload["lists"]["poses"] == ["de pie", "saltando"]
-    assert payload["template"] == "{pose} en la {action}"
-    assert _last_answer(deps)["text"] == "Paquete exportado."
-
-
-async def test_package_export_missing_package_alerts():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:view:segundo", mid)
-    assert deps.variables.delete_package("segundo") is True
-    await _cb(dp, "var:pack:export:segundo", mid)
-    ans = _last_answer(deps)
-    assert ans["text"] == "Paquete no encontrado."
-    assert ans["show_alert"] is True
-    assert deps.gateway.calls_by_method("send_document") == []
-
-
-async def test_package_delete_active_refused():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:activate:fiesta", mid)
-    await _cb(dp, "var:pack:del:fiesta", mid)
-    ans = _last_answer(deps)
-    assert ans["text"] == "El paquete activo no se puede eliminar."
-    assert ans["show_alert"] is True
-
-
-async def test_package_delete_inactive_succeeds():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:del:segundo", mid)
-    assert _last_answer(deps)["text"] == "Eliminado: segundo"
-    assert "segundo" not in deps.variables.list_packages()
-
-
-# --------------------------------------------------------------------------- #
-# Crear paquete pegando JSON (FSM pack_name → pack_json)
-# --------------------------------------------------------------------------- #
-def _state_key():
-    from aiogram.fsm.storage.base import StorageKey
-
-    return StorageKey(bot_id=_BOT.id, chat_id=_CHAT, user_id=_UID)
-
-
-async def _fsm_state(dp) -> str | None:
-    return await dp.storage.get_state(_state_key())
-
-
-async def _enter_pack_new(deps=None):
-    """/listas → paquetes → ➕ Crear paquete (queda en state pack_name)."""
-    deps = deps if deps is not None else make_deps(variables=_packed_variables())
-    dp, deps = await _open_listas(deps)
-    mid = _panel_id(deps)
-    await _cb(dp, "var:packs", mid)
-    await _cb(dp, "var:pack:new", mid)
-    return dp, deps
-
-
-async def _submit_name(dp, name: str, *, message_id: int = 40) -> None:
-    await dp.feed_update(_BOT, message_update(text_message(name, message_id=message_id)))
-
-
-async def test_pack_new_edits_panel_to_name_prompt():
-    dp, deps = await _enter_pack_new()
-    edit = _last_edit_text(deps)
-    assert edit["text"] == (
-        "➕ <b>Crear paquete</b>\n\nEnvía el <b>nombre</b> del paquete (ej. <i>2b_outfits</i>):"
-    )
-    data = flat_callback_data(edit["reply_markup"])
-    assert data == ["var:cancel"]
-    assert await _fsm_state(dp) == VarStates.pack_name.state
-
-
-async def test_pack_name_invalid_stays_in_pack_name():
-    dp, deps = await _enter_pack_new()
-    await _submit_name(dp, "!!!")
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "El nombre no es válido. Usa letras, números o espacios."
-    assert await _fsm_state(dp) == VarStates.pack_name.state
-    # Un segundo texto válido (mismo estado) avanza a pack_json.
-    await _submit_name(dp, "2b_outfits", message_id=41)
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1].startswith("Ahora envía el <b>JSON</b> del paquete:")
-    assert await _fsm_state(dp) == VarStates.pack_json.state
-
-
-async def test_pack_json_valid_lists_creates_and_activates():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _enter_pack_new(deps)
-    await _submit_name(dp, "2b outfits")
-    payload = (
-        '{ "lists": { "poses": ["de pie", "saltando"], "actions": ["celebrar"] }, '
-        '"template": "{pose} en la {action}" }'
-    )
-    await dp.feed_update(_BOT, message_update(text_message(payload, message_id=50)))
+    # Ver ítems de un campo sin activar
+    await _press(dp, deps, mid, "📦 otro")
+    await _press(dp, deps, mid, "👁 poses")
+    assert "sentada" in _panel(deps)["text"]
     assert deps.variables.active_package_name() == "2b_outfits"
-    assert "2b_outfits" in deps.variables.list_packages()
-    # El payload activo reemplazó las listas activas y refrescó el menú + ✅.
-    assert deps.variables.get_list("poses") == ["de pie", "saltando"]
-    sends = deps.gateway.calls_by_method("send_message")
-    assert sends[-1]["text"] == "✅ Paquete <b>2b_outfits</b> creado y activado."
-    assert sends[-2]["text"].startswith("<b>🎛 Listas de variables</b>")
-    assert await _fsm_state(dp) == VarStates.menu.state
+    await _press(dp, deps, mid, "← Volver")
+
+    # Exportar JSON
+    ans = await _press(dp, deps, mid, "⬇️ Exportar JSON")
+    assert ans["text"] == "Paquete exportado."
+    docs = deps.gateway.calls_by_method("send_document")
+    assert len(docs) == 1 and docs[0]["filename"] == "otro.json"
+
+    # Eliminar inactivo pide confirmación
+    await _press(dp, deps, mid, "🗑 Eliminar")
+    assert "¿Eliminar el paquete <b>otro</b>?" in _panel(deps)["text"]
+    await _press(dp, deps, mid, "Cancelar")
+    assert deps.variables.package_exists("otro")
+    await _press(dp, deps, mid, "🗑 Eliminar")
+    await _press(dp, deps, mid, "✔ Sí")
+    assert not deps.variables.package_exists("otro")
+
+    # Activo no se puede eliminar
+    await _press(dp, deps, mid, "📦 2b_outfits")
+    ans = await _press(dp, deps, mid, "🗑 Eliminar")
+    assert ans["show_alert"] is True
+    assert "activo no se puede eliminar" in ans["text"]
 
 
-async def test_pack_json_valid_fields_creates():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _enter_pack_new(deps)
-    await _submit_name(dp, "Mi Paquete")
-    payload = (
-        '{ "fields": { "poses": ["de pie"], "actions": ["sonriendo"] }, '
-        '"template": "{pose} {action}" }'
+async def test_package_create_from_json_and_cancel():
+    dp, deps, mid = await _open(make_deps(variables=_pack_repo(active=None)))
+    await _press(dp, deps, mid, "📦 Paquetes")
+    await _press(dp, deps, mid, "➕ Crear paquete")
+    await _say(dp, "!!!")
+    assert "no es válido" in _sends(deps)[-1].lower()
+    await _say(dp, "/cancelar")
+    assert _panel(deps)["text"].startswith("<b>🎛 Listas › Paquetes</b>")
+
+    await _press(dp, deps, mid, "➕ Crear paquete")
+    await _say(dp, "Mi Pack")
+    await _say(dp, "{bad json")
+    assert "JSON inválido" in _sends(deps)[-1]
+    await _say(
+        dp,
+        '{"lists": {"poses": ["p1"], "angles": ["a1"], "actions": ["x1"]}, "template": "t {pose}"}',
     )
-    await dp.feed_update(_BOT, message_update(text_message(payload, message_id=51)))
-    assert deps.variables.active_package_name() == "mi_paquete"
-    assert "mi_paquete" in deps.variables.list_packages()
-    sends = deps.gateway.calls_by_method("send_message")
-    assert sends[-1]["text"] == "✅ Paquete <b>mi_paquete</b> creado y activado."
+    assert deps.variables.package_exists("mi_pack")
+    assert deps.variables.active_package_name() == "mi_pack"
+    assert _panel(deps)["text"].startswith("<b>🎛 Listas</b>")
 
 
-async def test_pack_json_invalid_json_stays():
-    deps = make_deps(variables=_packed_variables())
-    dp, deps = await _enter_pack_new(deps)
-    await _submit_name(dp, "2b_outfits")
-    await dp.feed_update(_BOT, message_update(text_message("{no es json", message_id=60)))
-    texts = [c["text"] for c in deps.gateway.calls_by_method("send_message")]
-    assert texts[-1] == "JSON inválido. Revisa el formato e inténtalo de nuevo."
-    assert await _fsm_state(dp) == VarStates.pack_json.state
-    # Un JSON válido posterior (mismo estado) completa la creación.
-    ok_json = '{"lists": {"poses": ["de pie"]}, "template": "{pose}"}'
-    await dp.feed_update(_BOT, message_update(text_message(ok_json, message_id=61)))
-    assert deps.variables.active_package_name() == "2b_outfits"
+async def test_package_activate_from_view():
+    dp, deps, mid = await _open(make_deps(variables=_pack_repo(active="2b_outfits")))
+    await _press(dp, deps, mid, "📦 Paquetes")
+    await _press(dp, deps, mid, "📦 otro")
+    ans = await _press(dp, deps, mid, "✔ Activar")
+    assert deps.variables.active_package_name() == "otro"
+    assert "activado: otro" in ans["text"]
 
 
-async def test_pack_cancel_from_name_returns_menu():
-    dp, deps = await _enter_pack_new()
-    mid = _panel_id(deps)
-    await _cb(dp, "var:cancel", mid)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>🎛 Listas de variables</b>")
-    assert await _fsm_state(dp) == VarStates.menu.state
+async def test_listas_tree_walk_all_buttons_resolve_and_fit():
+    from grokbot.telegram.handlers import familias_cmd  # noqa: F401
+    from grokbot.telegram.handlers.listas_menu import LISTAS_MENU
+    from grokbot.telegram.menu import CALLBACK_DATA_MAX_BYTES
 
-
-async def test_pack_cancel_from_json_returns_menu():
-    dp, deps = await _enter_pack_new()
-    await _submit_name(dp, "2b_outfits")
-    # El prompt JSON es el último mensaje enviado y lleva el botón var:cancel.
-    json_prompt = deps.gateway.calls_by_method("send_message")[-1]
-    json_prompt_id = json_prompt["sent"].message_id
-    data = flat_callback_data(json_prompt["reply_markup"])
-    assert data == ["var:cancel"]
-    await _cb(dp, "var:cancel", json_prompt_id)
-    edit = _last_edit_text(deps)
-    assert edit["text"].startswith("<b>🎛 Listas de variables</b>")
-    assert await _fsm_state(dp) == VarStates.menu.state
+    deps = make_deps(variables=_pack_repo())
+    await LISTAS_MENU.preview(deps, user_id=_UID, chat_id=_CHAT)
+    checks = [
+        ("home", None),
+        ("lists", None),
+        ("list", {"name": "poses"}),
+        ("tmpl", None),
+        ("packages", None),
+        ("pack_view", {"slug": "otro"}),
+        ("families", None),
+        ("fam_new_name", None),
+        ("pack_new_name", None),
+    ]
+    for screen_id, params in checks:
+        _, markup = await LISTAS_MENU.preview(
+            deps, user_id=_UID, chat_id=_CHAT, screen=screen_id, params=params
+        )
+        for row in markup.inline_keyboard:
+            for b in row:
+                data = b.callback_data
+                assert len(data.encode()) <= CALLBACK_DATA_MAX_BYTES, data
+                ns, target, action = data.split(":", 3)[:3]
+                assert ns == "var"
+                if target != "_":
+                    assert target in LISTAS_MENU.screens, data
+                if not action.startswith("~"):
+                    assert action in LISTAS_MENU.screens[target].actions, data

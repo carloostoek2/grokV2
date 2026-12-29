@@ -44,7 +44,6 @@ from grokbot.domain.user_config import (
     comfy_chain_destination,
 )
 from grokbot.telegram.chat_ui import ChatUI
-from grokbot.telegram.fsm_states import in_var_text_entry
 from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.formatters import (
     escape,
@@ -273,12 +272,21 @@ async def _run_armed_comfy_chain(deps: BotDeps, message: types.Message) -> None:
     )
 
 
+def _awaiting_menu_input(deps: BotDeps, message: types.Message) -> bool:
+    """True when the sender has a menu input screen open in this chat."""
+    user = message.from_user
+    if user is None:
+        return False
+    session = deps.menus.awaiting_input(user.id)
+    return session is not None and session.chat_id == message.chat.id
+
+
 # --------------------------------------------------------------------------- #
 # Texto
 # --------------------------------------------------------------------------- #
 async def handle_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    # /listas esperando plantilla/item/paquete: no generar (deja consumir a listas_cmd).
-    if await in_var_text_entry(state):
+    # Un menú esperando texto (p.ej. /listas o búsqueda de LoRA): no generar.
+    if _awaiting_menu_input(deps, message):
         return
     # Long-prompt collection pendiente → el texto completa la edición (grok 1531-1533).
     if deps.long_prompt.is_awaiting(message.from_user.id):
@@ -320,8 +328,8 @@ async def handle_text(message: types.Message, state: FSMContext, deps: BotDeps) 
 # Foto + caption / sin caption / álbum
 # --------------------------------------------------------------------------- #
 async def handle_photo_caption(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    # /listas text-entry (p.ej. VarStates.template): caption lo consume listas_cmd.
-    if await in_var_text_entry(state):
+    # Un menú esperando texto/caption (p.ej. plantilla de /listas): no generar.
+    if _awaiting_menu_input(deps, message):
         return
     uid = message.from_user.id
     # A2: flag awaiting-ref chequeado ANTES de faceswap/otras rutas (parity grok 2853-2855).
@@ -379,7 +387,7 @@ async def handle_photo_caption(message: types.Message, state: FSMContext, deps: 
 
 
 async def handle_photo_no_caption(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await in_var_text_entry(state):
+    if _awaiting_menu_input(deps, message):
         return
     uid = message.from_user.id
     # A2: awaiting-ref → guardar la referencia (parity grok 2899-2901).
@@ -408,7 +416,7 @@ async def handle_album(message: types.Message, state: FSMContext, deps: BotDeps)
     integrate-ref tienen sus propios drains. Los modelos de video (grok_video y
     flujos ComfyUI de video) y seedream siguen en silencio (parity grok).
     """
-    if await in_var_text_entry(state):
+    if _awaiting_menu_input(deps, message):
         return
     uid = message.from_user.id
     key = (message.chat.id, message.media_group_id)
@@ -623,7 +631,7 @@ async def _process_album_edit(
 # Reply texto→foto (edit sin job; video si grok_video)
 # --------------------------------------------------------------------------- #
 async def handle_reply_edit(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await in_var_text_entry(state):
+    if _awaiting_menu_input(deps, message):
         return
     # Long-prompt collection pendiente → el texto completa la edición (grok 2953-2955).
     if deps.long_prompt.is_awaiting(message.from_user.id):

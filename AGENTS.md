@@ -147,7 +147,6 @@ src/grokbot/
 │   ├── chat_ui.py keyboards.py formatters.py sender.py stream_presenter.py
 │   ├── menu/                #   Framework de menús: Menu/Screen/View/Outcome, KeyboardBuilder,
 │   │                        #   MenuSessions, botones prefabricados + ActionRouter
-│   ├── fsm_states.py        #   VarStates (legado; se retira al migrar /listas al framework)
 │   └── middlewares.py       #   PrivateChatOnly + Allowlist
 └── shared/                  # Helpers stdlib-only (logging, errores user-safe del entrypoint)
 
@@ -195,12 +194,10 @@ refine) y sus callbacks se despachan con `ActionRouter`. Textos de navegación e
 `menu/labels.py`. No se arman `callback_data` a mano ni se registran lambdas `startswith`
 nuevas.
 
-**Estado efímero en stores de `BotDeps`, no en el FSM.** Los paneles guardan su estado
-en `MenuSessions` (`(usuario, menú) → mensaje, pantalla, params, entrada pendiente`).
-El FSM de aiogram (`VarStates`, con `MemoryStorage`) es **legado**: solo sigue en
-`/listas` hasta que se migre al framework, y no se le agregan estados nuevos. `/config`
-ya usa `MenuSessions`. Las confirmaciones y demás estado efímero viven en stores de
-`BotDeps`
+**Estado efímero en stores de `BotDeps`, sin FSM.** Los paneles (`/config` y `/listas`)
+guardan su estado en `MenuSessions` (`(usuario, menú) → mensaje, pantalla, params,
+entrada pendiente`). El FSM de aiogram (`fsm_states.py`) ya se retiró por completo. Las
+confirmaciones y demás estado efímero viven en stores de `BotDeps`
 (`PendingPrompts`, `FaceswapPending`, `LongPromptStore`, `AlbumStore`,
 `integrate_ref_pending`, `MenuSessions`), atados a su `(chat_id, message_id)` y dueño,
 con esa semántica de ownership: un click de otro usuario no consume el pendiente ajeno.
@@ -238,7 +235,7 @@ en `telegram/`/`application/`: no se migran en masa; la regla se aplica al códi
 - **Persistencia solo vía repositories**; las escrituras JSON usan `write_json_atomic`.
   No escribir `data/*.json` a mano ni commitear runtime (`data/`, `tmp/`, `.env`
   ignorados). La **lectura** de runtime está regulada por la regla dura n.º 2.
-- **No se agrega estado al FSM** (es legado): paneles → `MenuSessions`; confirmaciones/long-prompt/álbumes van a los
+- **Sin FSM de aiogram**: paneles → `MenuSessions`; confirmaciones/long-prompt/álbumes van a los
   stores de `BotDeps`.
 - Al añadir una env var nueva: `Settings` + `.env.example` + `tests/conftest.py`
   (`SETTINGS_ENV_VARS`) en el mismo cambio.

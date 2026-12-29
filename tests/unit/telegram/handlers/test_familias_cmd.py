@@ -184,34 +184,34 @@ async def test_fam_list_and_view():
     dp, deps = await _open_listas(make_deps(variables=_repo(active="mirror")))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:list", mid)
+    await _cb(dp, "var:families:~open", mid)
     edit = _last_edit(deps)
-    assert "<b>👪 Familias</b>" in edit["text"]
+    assert "<b>🎛 Listas › Familias</b>" in edit["text"]
     data = flat_callback_data(edit["reply_markup"])
-    assert "var:fam:view:mirror" in data
-    assert "var:fam:new" in data
+    assert "var:fam_view:~open:mirror" in data
+    assert "var:fam_new_name:~open" in data
 
-    await _cb(dp, "var:fam:view:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
     edit = _last_edit(deps)
     assert "Mirror / Selfie" in edit["text"]
     assert "✅ Activa" in edit["text"]
     data = flat_callback_data(edit["reply_markup"])
-    assert "var:fam:off" in data
-    assert "var:fam:edit:mirror" in data
-    assert "var:fam:del:mirror" in data
+    assert "var:fam_view:off" in data
+    assert "var:fam_edit_json:~open" in data
+    assert "var:fam_view:del_ask" in data
 
 
 async def test_fam_activate_and_deactivate():
     dp, deps = await _open_listas(make_deps(variables=_repo()))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:view:mirror", mid)
-    await _cb(dp, "var:fam:on:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_view:on", mid)
     assert deps.variables.active_family_name() == "mirror"
     assert "✅ Activa" in _last_edit(deps)["text"]
     assert _last_answer(deps)["text"] == "✅ Familia activada: Mirror / Selfie"
 
-    await _cb(dp, "var:fam:off", mid)
+    await _cb(dp, "var:fam_view:off", mid)
     assert deps.variables.active_family_name() is None
     assert "Activa: <i>ninguna</i>" in _last_edit(deps)["text"]
 
@@ -220,7 +220,8 @@ async def test_delete_active_family_is_refused():
     dp, deps = await _open_listas(make_deps(variables=_repo(active="mirror")))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:del:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_view:del_ask", mid)
 
     assert deps.variables.get_family("mirror") is not None
     assert _last_answer(deps)["show_alert"] is True
@@ -231,7 +232,10 @@ async def test_delete_inactive_family():
     dp, deps = await _open_listas(make_deps(variables=_repo()))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:del:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_view:del_ask", mid)
+    assert "¿Eliminar la familia <b>mirror</b>?" in _last_edit(deps)["text"]
+    await _cb(dp, "var:fam_view:del_do", mid)
 
     assert deps.variables.get_family("mirror") is None
     assert _last_answer(deps)["text"] == "Eliminada: mirror"
@@ -241,33 +245,31 @@ async def test_edit_family_does_not_change_the_active_one():
     dp, deps = await _open_listas(make_deps(variables=_repo()))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:view:mirror", mid)
-    await _cb(dp, "var:fam:edit:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_edit_json:~open", mid)
     payload = '{"label": "Mirror v2", "pools": {"poses": ["sentada"]}}'
     await dp.feed_update(_BOT, message_update(text_message(payload)))
 
     family = deps.variables.get_family("mirror")
     assert family is not None and family.label == "Mirror v2"
     assert deps.variables.active_family_name() is None
-    assert any("actualizada" in text for text in _texts(deps))
+    assert "actualizada" in _last_edit(deps)["text"]
 
 
 async def test_cancel_after_family_edit_does_not_hijack_list_flows():
     dp, deps = await _open_listas(make_deps(variables=_repo()))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:view:mirror", mid)
-    await _cb(dp, "var:fam:edit:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_edit_json:~open", mid)
     await dp.feed_update(
         _BOT,
         message_update(text_message('{"label": "M2", "pools": {"poses": ["de pie"]}}')),
     )
-    # The family view is the first of the two messages sent by the edit flow.
-    panel_mid = deps.gateway.calls_by_method("send_message")[-2]["sent"].message_id
 
-    await _cb(dp, "var:open:poses", panel_mid)
-    await _cb(dp, "var:add:poses", panel_mid)
-    await _cb(dp, "var:cancel", panel_mid)
+    await _cb(dp, "var:list:~open:poses", mid)
+    await _cb(dp, "var:list_add:~open", mid)
+    await dp.feed_update(_BOT, message_update(text_message("/cancelar", message_id=90)))
 
     assert "📌 Poses" in _last_edit(deps)["text"]
 
@@ -276,11 +278,11 @@ async def test_new_family_does_not_overwrite_an_existing_one():
     dp, deps = await _open_listas(make_deps(variables=_repo()))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:new", mid)
+    await _cb(dp, "var:fam_new_name:~open", mid)
     await dp.feed_update(_BOT, message_update(text_message("mirror")))
 
     assert any("Ya existe una familia con ese identificador" in text for text in _texts(deps))
-    # Still mirror's original pools: the "new" flow did not advance to fam_json.
+    # Still mirror's original pools: the "new" flow did not advance to fam_new_json.
     assert deps.variables.get_family("mirror").pools["poses"] == ("de pie",)
 
 
@@ -288,7 +290,7 @@ async def test_long_family_id_is_truncated_for_callback_data():
     dp, deps = await _open_listas(make_deps(variables=_repo(with_family=False)))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:new", mid)
+    await _cb(dp, "var:fam_new_name:~open", mid)
     await dp.feed_update(_BOT, message_update(text_message("a" * 80)))
     await dp.feed_update(
         _BOT,
@@ -305,8 +307,8 @@ async def test_activating_a_stale_family_fails_closed():
     dp, deps = await _open_listas(make_deps(variables=repo))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:view:mirror", mid)
-    await _cb(dp, "var:fam:on:mirror", mid)
+    await _cb(dp, "var:fam_view:~open:mirror", mid)
+    await _cb(dp, "var:fam_view:on", mid)
 
     assert deps.variables.active_family_name() is None
     answer = _last_answer(deps)
@@ -318,11 +320,11 @@ async def test_create_family_from_json_activates_it():
     dp, deps = await _open_listas(make_deps(variables=_repo(with_family=False)))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:new", mid)
+    await _cb(dp, "var:fam_new_name:~open", mid)
     assert "Nueva familia" in _last_edit(deps)["text"]
 
     await dp.feed_update(_BOT, message_update(text_message("mirror")))
-    assert any("JSON" in text for text in _texts(deps))
+    assert "JSON" in _last_edit(deps)["text"]
 
     payload = '{"label": "Mirror", "pools": {"poses": ["de pie"]}}'
     await dp.feed_update(_BOT, message_update(text_message(payload)))
@@ -330,14 +332,14 @@ async def test_create_family_from_json_activates_it():
     family = deps.variables.get_family("mirror")
     assert family is not None and family.label == "Mirror"
     assert deps.variables.active_family_name() == "mirror"
-    assert any("guardada y activada" in text for text in _texts(deps))
+    assert "guardada y activada" in _last_edit(deps)["text"]
 
 
 async def test_create_family_retries_on_invalid_json():
     dp, deps = await _open_listas(make_deps(variables=_repo(with_family=False)))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:new", mid)
+    await _cb(dp, "var:fam_new_name:~open", mid)
     await dp.feed_update(_BOT, message_update(text_message("mirror")))
     await dp.feed_update(_BOT, message_update(text_message("{not json")))
 
@@ -355,7 +357,7 @@ async def test_create_family_rejects_unknown_value_without_leaving_state():
     dp, deps = await _open_listas(make_deps(variables=_repo(with_family=False)))
     mid = _panel_id(deps)
 
-    await _cb(dp, "var:fam:new", mid)
+    await _cb(dp, "var:fam_new_name:~open", mid)
     await dp.feed_update(_BOT, message_update(text_message("mirror")))
     await dp.feed_update(
         _BOT,
@@ -365,7 +367,7 @@ async def test_create_family_rejects_unknown_value_without_leaving_state():
     assert any("no existe en la lista 'poses'" in text for text in _texts(deps))
     assert deps.variables.get_family("mirror") is None
 
-    # Still in fam_json: a corrected payload succeeds.
+    # Still in fam_new_json: a corrected payload succeeds.
     await dp.feed_update(
         _BOT,
         message_update(text_message('{"label": "Mirror", "pools": {"poses": ["de pie"]}}')),

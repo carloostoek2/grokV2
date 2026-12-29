@@ -18,7 +18,6 @@ from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.handlers import (
     config_cmd,
     faceswap,
-    familias_cmd,
     generation,
     integrate_ref,
     jobs,
@@ -38,8 +37,8 @@ def register_all(dp: Dispatcher, deps: BotDeps) -> None:
     # Menú /config (framework telegram/menu): comandos + callbacks ``cfg:*`` y
     # entradas de texto (semilla, búsqueda de LoRA) antes del texto genérico.
     config_cmd.register_config(dp, deps)
+    # Menú /listas (framework telegram/menu): incluye familias y paquetes.
     listas_cmd.register_listas(dp, deps)
-    familias_cmd.register_familias(dp, deps)
     variables_cmd.register_variables(dp, deps)
     # Flujos de generación (texto/foto/reply/video) después de los comandos.
     video.register_video(dp, deps)
