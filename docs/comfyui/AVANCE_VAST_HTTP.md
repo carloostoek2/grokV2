@@ -53,6 +53,17 @@
 > grafo) por el dequant por capa. Detalle:
 > `docs/PRODUCT_STATUS.md` §2 y `docs/comfyui/PERFILES_GPU.md`.
 
+> **Update 2026-12-29 — retiro de HQ y limpieza de pesos.** Salen del catálogo
+> y de los perfiles `a100`/`l4` los flujos `agil_solo_hq`, `agil_moody_hq`,
+> `agil_edit_hq` y `agil_edit_nsfw` (templates a `_disabled/`); con ellos salen
+> sus pesos exclusivos (`seedvr2_7b_int8_convrot`, `seedvr2_ema_vae_fp16`,
+> `Krea2-realism-V2`, `Qwen-Rapid-AIO-NSFW-v23`). Las plantillas activas usan
+> nombres bf16 canónicos (`krea2_turbo_bf16`, `qwen3vl_4b_bf16`,
+> `qwen_image_edit_2511_bf16`) y las sustituciones a fp8/GGUF/fp8mixed quedan
+> solo en `l4`/`t4`. Sin duplicados por perfil. Detalle:
+> `docs/PRODUCT_STATUS.md` §«Retiro de flujos HQ y limpieza de pesos» y
+> `docs/comfyui/PERFILES_GPU.md`.
+
 # ComfyUI en grokV2 — integración por API HTTP/WS (avance y estado)
 
 Fecha: 2026-09-05 · Slice `aa65651` → `e5ead0e` (rama `master`).

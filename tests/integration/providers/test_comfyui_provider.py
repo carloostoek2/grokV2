@@ -630,15 +630,15 @@ async def test_generate_uses_the_resolved_flow_stack_not_the_requested_one(tmp_p
         client_factory=lambda url: calls.append(FakeClient(url)) or calls[-1],
         tmpdir=tmp_path, seed_factory=lambda: 42,
     )
-    set_active_profile("t4")  # agil_edit_hq (a100) no existe: cae al default
+    set_active_profile("t4")  # minimax_h3_i2v (solo a100) no existe: cae al default
     try:
         await prov.generate(
             _req(
                 params={
-                    "model": "agil_edit_hq",
+                    "model": "minimax_h3_i2v",
                     "lora_stacks": {
-                        "agil_edit_hq": [
-                            {"name": "hq_only.safetensors", "strength": 1.0}
+                        "minimax_h3_i2v": [
+                            {"name": "a100_only.safetensors", "strength": 1.0}
                         ],
                         "agil_solo_edit": [
                             {"name": "style.safetensors", "strength": 0.7}
@@ -652,10 +652,10 @@ async def test_generate_uses_the_resolved_flow_stack_not_the_requested_one(tmp_p
         set_active_profile(None)
 
     graph = calls[-1].graph
-    # El flujo resuelto es agil_solo_edit: se aplica SU stack, nunca el de HQ.
+    # El flujo resuelto es agil_solo_edit: se aplica SU stack, nunca el de A100.
     assert graph["900000"]["inputs"]["lora_name"] == "style.safetensors"
     assert all(
-        "hq_only.safetensors" not in str(node)
+        "a100_only.safetensors" not in str(node)
         for node in graph.values()
     )
 
@@ -694,7 +694,7 @@ async def test_generate_emits_runtime_metadata_with_baked_and_extra_loras(tmp_pa
 
     assert result.meta["flow_id"] == "agil_solo_edit"
     assert result.meta["flow_name"] == "Ágil Solo Edit"
-    # A100 profile substitutes krea2_turbo_fp8_scaled -> bf16.
+    # La plantilla ya usa bf16 (nombre canónico) en la A100.
     assert result.meta["model_name"] == "krea2_turbo_bf16.safetensors"
     assert result.meta["loras"] == [
         {
@@ -725,7 +725,7 @@ async def test_generate_meta_reports_fallback_flow_and_random_seed_mode(tmp_path
     result = await prov.generate(_req(params={"model": "agil_solo_edit"}))
 
     assert result.meta["flow_id"] == "agil_solo"
-    assert result.meta["model_name"] == "krea2_turbo_fp8_scaled.safetensors"
+    assert result.meta["model_name"] == "krea2_turbo_bf16.safetensors"
     assert result.meta["loras"] == []
     assert result.meta["seed"] == 91
     assert result.meta["seed_mode"] == "random"

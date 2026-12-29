@@ -167,12 +167,8 @@ def test_flows_returns_registered_flows():
         "agil_solo",
         "agil_solo_edit",
         "agil_general_edit",
-        "agil_edit_nsfw",
-        "agil_solo_hq",
         "agil_moody",
         "agil_moody_edit",
-        "agil_moody_hq",
-        "agil_edit_hq",
         "donut_face",
         "wan_i2v",
         "qwen21_t2i",
@@ -189,13 +185,14 @@ def test_flows_returns_registered_flows():
     }
 
 
-def test_krea2_model_files_are_shared_fp8_across_flows():
-    """Todo flujo Krea comparte el mismo UNET/TE/VAE fp8.
+def test_krea2_model_files_are_shared_bf16_across_flows():
+    """Todo flujo Krea comparte el mismo UNET/TE/VAE bf16 en la plantilla.
 
     El objetivo es que cambiar de flujo no obligue a ComfyUI a recargar otra
-    copia del mismo modelo: un solo ``krea2_turbo_fp8_scaled`` y un solo
-    ``qwen3vl_4b_fp8_scaled``. Un flujo que se salga del set lo detecta este
-    test antes de duplicar pesos en el box.
+    copia del mismo modelo: un solo ``krea2_turbo_bf16`` y un solo
+    ``qwen3vl_4b_bf16``. Los perfiles de tarjetas chicas los sustituyen a fp8
+    o GGUF; un flujo que se salga del set lo detecta este test antes de
+    duplicar pesos en el box.
     """
     turbo_flows = set()
     for flow in flows():
@@ -208,14 +205,13 @@ def test_krea2_model_files_are_shared_fp8_across_flows():
         }
         if not unets:
             continue
-        assert unets == {"krea2_turbo_fp8_scaled.safetensors"}, flow.id
+        assert unets == {"krea2_turbo_bf16.safetensors"}, flow.id
         turbo_flows.add(flow.id)
 
     assert turbo_flows == {
         "agil_solo",
         "agil_solo_edit",
         "agil_general_edit",
-        "agil_solo_hq",
         "ohwx_krea2",
         "ohwx_edit",
         "donut_face",
@@ -230,8 +226,8 @@ def test_krea2_model_files_are_shared_fp8_across_flows():
         and "qwen3vl_4b" in node["inputs"].get("clip_name", "")
     }
     # Los flujos Moody usan su propio UNET pero comparten el mismo TE Krea.
-    for flujo in turbo_flows | {"agil_moody", "agil_moody_hq"}:
-        assert encoders[flujo] == "qwen3vl_4b_fp8_scaled.safetensors", flujo
+    for flujo in turbo_flows | {"agil_moody"}:
+        assert encoders[flujo] == "qwen3vl_4b_bf16.safetensors", flujo
 
 
 def test_get_flow_donut_face():
@@ -630,7 +626,7 @@ def test_get_flow_ohwx_edit_swaps_identity_lora_keeps_style():
     assert flow.save_nodes == ("15",)
 
     g = flow.graph
-    assert g["2"]["inputs"]["unet_name"] == "krea2_turbo_fp8_scaled.safetensors"
+    assert g["2"]["inputs"]["unet_name"] == "krea2_turbo_bf16.safetensors"
     assert g["5"]["class_type"] == "LoraLoaderModelOnly"
     assert g["5"]["inputs"]["lora_name"] == "ohwx_krea2.safetensors"
     assert g["5"]["inputs"]["strength_model"] == 1.0
@@ -689,7 +685,7 @@ def test_active_flow_ids_menu_interseccion_con_perfil():
 
 def test_active_flow_ids_menu_descarta_flujos_fuera_del_perfil():
     configure_workflow_source(
-        source="embed", host="", profile="t4", flows="agil_solo,agil_edit_hq"
+        source="embed", host="", profile="t4", flows="agil_solo,minimax_h3_i2v"
     )
 
     assert resolver_mod.active_flow_ids() == frozenset({"agil_solo"})

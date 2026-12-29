@@ -13,7 +13,10 @@
   ],
   "substitutions": {
     "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors": "moodyKrea2Mix_v70_Q4_0.gguf",
-    "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "moodyKrea2Mix_v70_Q4_0.gguf"
+    "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "moodyKrea2Mix_v70_Q4_0.gguf",
+    "krea2_turbo_bf16.safetensors": "krea2_turbo_fp8_scaled.safetensors",
+    "qwen3vl_4b_bf16.safetensors": "qwen3vl_4b_fp8_scaled.safetensors",
+    "qwen_image_edit_2511_bf16.safetensors": "qwen_image_edit_2511_fp8mixed.safetensors"
   },
   "weights": [
     {

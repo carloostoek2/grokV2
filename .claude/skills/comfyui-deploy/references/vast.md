@@ -407,7 +407,8 @@ Lee `COMFYUI_HOST` y `COMFYUI_PORT` de `.env` si no se pasan por parámetro.
    comprobada; el resto se reporta como `FALTA`/`ok`. Lista histórica:
    `qwen-image-edit-2511-Q4_K_M.gguf`, `qwen_image_2.1_int8_convrot`,
    `qwen3vl_8b_int8_convrot`, `qwen_2.5_vl_7b_fp8_scaled`, `qwen_image_2.1_vae_bf16`,
-   `Qwen-Rapid-AIO-NSFW-v23`, `Qwen-Image-Edit-2511-Lightning-4steps`, `Krea2NSFWV4`.
+   `Qwen-Image-Edit-2511-Lightning-4steps`, `Krea2NSFWV4`. (`Qwen-Rapid-AIO-NSFW-v23`
+   se retiró con el flujo `agil_edit_nsfw` el 2026-12-29.)
    Si se re-descarga alguno, anotar la URL en el manifiesto y en `INVENTARIO_BOX_VAST.md` §5.
 3. **Secretos**: `CIVITAI_TOKEN` (Civitai da 401 sin él) y `HF_TOKEN` (solo repos gated).
 4. **Aplicar el cambio al bot**: vive en su máquina (contenedor `grokv2-bot`), no en el box
