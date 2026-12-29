@@ -241,8 +241,8 @@ No sobrevive:
 - Paquetes pip de los custom nodes (marca `/content/.comfy_reqs` por VM; se reinstalan).
 
 Tras recrear la VM, la primera pasada de un flujo que carga 20 GB desde Drive tarda
-**7–10 min**. Las siguientes son rápidas. Por eso `agil_edit_qwen` usa `timeout: 900` y
-`agil_edit_hq` `timeout: 1200`.
+**7–10 min**. Las siguientes son rápidas. Por eso `agil_edit_qwen` usa
+`timeout: 900`.
 
 ## 6. Operación diaria
 

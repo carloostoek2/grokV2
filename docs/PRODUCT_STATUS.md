@@ -844,3 +844,26 @@ Se unificó el caption de entrega de imágenes y videos (priorizando ComfyUI):
   `FaceswapPending` conserva `source_message_id`.
 - **Regenerar / long-prompt**: se mantiene `reply_to` actual (imagen previa en
   `Regenerar`, mensaje de texto del prompt en `long-prompt`).
+
+## Retiro de flujos HQ y limpieza de pesos (2026-12-29)
+
+- Se retiran del catálogo (`COMFYUI_FLOWS`) y de los perfiles `a100`/`l4` los tres
+  flujos HQ (`agil_solo_hq`, `agil_moody_hq`, `agil_edit_hq`) y `agil_edit_nsfw`
+  (Qwen-Rapid-AIO-NSFW v23). Sus templates quedan en
+  `workflows/templates/_disabled/`.
+- Pesos eliminados de `profiles/*.json`: `seedvr2_7b_int8_convrot`,
+  `seedvr2_ema_vae_fp16`, `Krea2-realism-V2` (solo HQ) y
+  `Qwen-Rapid-AIO-NSFW-v23` (solo `agil_edit_nsfw`). El perfil `a100` queda con
+  **10 flujos / 28 pesos**; `l4` con **9 / 22**; `t4` sigue con **7 / 14**.
+  Se conservan `RealisticSnapshotKrea2` y el alias `KNP_000003000` →
+  `Krea2NSFWV4` porque alimentan LoRAs extra de la config del usuario.
+- Las plantillas activas usan ya los nombres **bf16 canónicos**
+  (`krea2_turbo_bf16`, `qwen3vl_4b_bf16`, `qwen_image_edit_2511_bf16`). Las
+  sustituciones a `fp8_scaled`, `fp8mixed` o GGUF viven solo en `l4`/`t4`
+  (`a100` ya no declara sustituciones). La auditoría no encontró duplicados por
+  perfil: había un único peso por modelo y tarjeta; el par fp8/bf16 era el
+  mecanismo de sustitución por GPU.
+- `agil_solo_hq`, `agil_moody_hq`, `agil_edit_hq` y `agil_edit_nsfw` salen de
+  `COMFYUI_EDIT_SIBLINGS`, `COMFYUI_TEXT_FALLBACKS` y del menú de Telegram
+  (menú visible del perfil `a100`: 9 flujos). Sesiones guardadas con esos ids
+  caen al `default_flow` del perfil.

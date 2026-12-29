@@ -200,8 +200,8 @@ class ComfyUIProvider:
         name = str(first.get("name") or "")
         vram_gb = float(first.get("vram_total") or 0) / 1024**3
         profile = profile_for_device(name, vram_gb)
-        # Dentro de un perfil, la VRAM real decide los flujos con requisito
-        # (p. ej. ``agil_edit_nsfw`` en ``l4``: sí en 32 GB, no en una L4 24 GB).
+        # Dentro de un perfil, la VRAM real decide los flujos que declaran
+        # ``min_vram_gb``.
         efectivo = profile.for_vram(vram_gb)
         actual = active_profile()
         if (

@@ -36,9 +36,19 @@ Consumidores del mismo JSON: el resolver del bot, `actualizar_cuaderno.py`
 
 | Perfil | Tarjeta | Krea | Qwen Edit | Flujos |
 |---|---|---|---|---|
-| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 14 |
-| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 13 (con Rapid AIO, MiniMax H3 imagen y Qwen 2512) |
+| `a100` | A100 / H100 | bf16 24,48 + 8,27 GB | bf16 40,86 GB | 10 |
+| `l4` | L4 24 GB | fp8 12,24 + 4,88 GB | bf16 40,86 GB | 9 (con MiniMax H3 imagen y Qwen 2512) |
 | `t4` | T4 16 GB | fp8 13,14 GB (staged) | fp8mixed 20,53 GB | 7: los 5 Krea/Moody + `agil_edit_qwen` y `qwen2512_t2i` |
+
+**2026-12-29:** los tres flujos HQ (`agil_solo_hq`, `agil_moody_hq`, `agil_edit_hq`) y
+`agil_edit_nsfw` se retiraron del catálogo y de los perfiles. `a100` queda con 10 flujos y
+28 pesos; `l4` con 9 flujos y 22 pesos. Salen `seedvr2_7b_int8_convrot`,
+`seedvr2_ema_vae_fp16`, `Krea2-realism-V2` y `Qwen-Rapid-AIO-NSFW-v23`. Las plantillas
+activas usan los nombres bf16 canónicos (`krea2_turbo_bf16`, `qwen3vl_4b_bf16`,
+`qwen_image_edit_2511_bf16`); `a100` ya no necesita sustituciones y `l4`/`t4` sustituyen
+hacia fp8/GGUF/fp8mixed solo donde la VRAM lo exige. Se mantienen
+`RealisticSnapshotKrea2` y el symlink `KNP_000003000` → `Krea2NSFWV4` por los LoRAs extra
+de la config del usuario.
 
 `agil_general_edit` (2026-11-30) usa la segunda LoRA del autor, `krea2_general_edit_v2`
 (1,83 GB): fondos, objetos, ropa y restyle con `ref_boost` 4 y 8 pasos. Las poses y la
@@ -57,24 +67,11 @@ está retirada (arquitectura SDXL/Impact antigua) y no se descargan sus pesos. P
 botón «Detalle cara» ya no aparece bajo ningún resultado.
 
 
-Desde el 2026-11-11 (`237b0fc`), `l4` incluye `agil_edit_nsfw` («Ágil Edit NSFW») y
-descarga su checkpoint `checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors`. Ese archivo
-ocupa **como mínimo 25 GB de disco** (`min_size` del manifiesto es el tamaño del
-archivo descargado, no la VRAM). Medido en Vast: 40 s en frío, 15 s en caliente y
-**27,6 GB de VRAM**, más de los 24 GB de una L4.
-
-Como `profile_for_device()` asigna `l4` a toda tarjeta de 20–39 GB, el flujo queda
-condicionado por VRAM: `l4.json` declara `"min_vram_gb": {"agil_edit_nsfw": 28}`. El
-bot solo lo ofrece (menú, botón «Editar» y resolver) si `/system_stats` reporta 28 GB
-o más; en una L4 de 24 GB, o con VRAM desconocida (por ejemplo `COMFYUI_PERFIL=l4`
-forzado), queda oculto y un ajuste guardado con ese flujo cae al `default_flow`. El
-checkpoint se sigue descargando en todo `l4`, así que una L4 necesita el disco aunque
-no use el flujo.
-
-**Pendiente**: medir `agil_edit_nsfw` en una L4 real de 24 GB. Si cabe (por ejemplo,
-con descarga parcial a RAM y un tiempo aceptable), baja el valor de `min_vram_gb` a
-la VRAM que reporta la L4 (~22 GB) o quita la entrada para ofrecerlo en todo `l4`, y
-actualiza el conteo fijado en `tests/unit/providers/test_workflow_profiles.py`.
+**Histórico (2026-11-11 → 2026-12-29):** `l4` incluía `agil_edit_nsfw` («Ágil Edit
+NSFW») con el checkpoint `checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors`, condicionado
+por `"min_vram_gb": {"agil_edit_nsfw": 28}` (medido en Vast: 27,6 GB de VRAM, más que una
+L4 de 24 GB). El flujo y su peso se retiraron el 2026-12-29; `min_vram_gb` sigue siendo
+una capacidad soportada por el perfil si algún flujo futuro la necesita.
 
 
 > **2026-11-30 — Krea en T4 pasa a fp8.** El GGUF Q4 de Krea (7,49 GB, carga completa en
