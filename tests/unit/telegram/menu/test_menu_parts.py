@@ -16,7 +16,8 @@ from grokbot.telegram.menu.callbacks import (
     encode_action,
     short_id,
 )
-from grokbot.telegram.menu.keyboard import KeyboardBuilder, markup
+from grokbot.telegram.menu.core import Int, InvalidArg, Lookup, OneOf, Str
+from grokbot.telegram.menu.keyboard import Button, KeyboardBuilder, format_label, markup
 
 
 def _data(mk) -> list[str]:
@@ -64,6 +65,21 @@ def test_action_codec():
         encode_action("x", None, "arg")
 
 
+def test_action_codec_rejects_empty_segments_and_oversized():
+    assert decode_action("job:", "job") is None
+    assert decode_action("job::abc", "job") is None
+    ref = decode_action("job:stop:", "job")
+    assert (ref.action, ref.arg) == ("stop", None)
+    with pytest.raises(CallbackDataError):
+        encode_action("job", "")
+    with pytest.raises(CallbackDataError):
+        encode_action("job", "a:b")
+    with pytest.raises(CallbackDataError):
+        encode_action("job", "stop", "x" * CALLBACK_DATA_MAX_BYTES)
+    with pytest.raises(CallbackDataError):
+        encode_action("job", "stop", "ñ" * 30)
+
+
 def test_short_ids_resolve_and_forget():
     ids = ShortIds()
     tok = ids.token("a_very_long_lora_name_v2.safetensors")
@@ -72,6 +88,59 @@ def test_short_ids_resolve_and_forget():
     assert ids.resolve("deadbeef") is None
     ids.clear()
     assert ids.resolve(tok) is None
+
+
+def test_short_ids_remember_replaces_stale_values():
+    ids = ShortIds()
+    first, second = ids.remember(["uno", "dos"])
+    assert (ids.resolve(first), ids.resolve(second)) == ("uno", "dos")
+    (fresh,) = ids.remember(["tres"])
+    assert ids.resolve(fresh) == "tres"
+    assert ids.resolve(first) is None and ids.resolve(second) is None
+
+
+# --- argument specs ---------------------------------------------------------------
+def test_int_spec_bounds_and_malformed_values():
+    spec = Int(min=-5, max=5)
+    assert spec.parse(None, "-5") == -5
+    assert spec.parse(None, "5") == 5
+    for raw in (None, "", "-", "--1", "+1", "1.0", " 1", "١"):
+        with pytest.raises(InvalidArg):
+            spec.parse(None, raw)
+    with pytest.raises(InvalidArg):
+        spec.parse(None, "6")
+    with pytest.raises(InvalidArg):
+        spec.parse(None, "-6")
+
+
+def test_str_and_lookup_specs():
+    with pytest.raises(InvalidArg):
+        Str().parse(None, None)
+    with pytest.raises(InvalidArg):
+        Str().parse(None, "")
+    assert Str(max_len=3).parse(None, "abc") == "abc"
+    with pytest.raises(InvalidArg):
+        Str(max_len=3).parse(None, "abcd")
+
+    values = {"tok": "long-name"}
+    lookup = Lookup(lambda _ctx, raw: values.get(raw))
+    assert lookup.parse(None, "tok") == "long-name"
+    with pytest.raises(InvalidArg):
+        lookup.parse(None, "missing")
+    with pytest.raises(InvalidArg):
+        lookup.parse(None, None)
+
+
+def test_oneof_materializes_one_shot_iterables():
+    spec = OneOf(x for x in ("a", "b"))
+    assert spec.options(None) == ["a", "b"]
+    assert spec.options(None) == ["a", "b"]
+    assert spec.parse(None, "b") == "b"
+    with pytest.raises(InvalidArg):
+        spec.parse(None, "z")
+    dynamic = OneOf(lambda ctx: (ctx,))
+    marker = object()
+    assert dynamic.parse(marker, str(marker)) is marker
 
 
 # --- keyboard builder ---------------------------------------------------------------
@@ -141,6 +210,73 @@ def test_markup_helper_skips_empty_rows():
     assert _texts(mk) == ["A", "B"]
 
 
+def test_button_validates_callback_data_size_and_url_buttons():
+    with pytest.raises(CallbackDataError):
+        Button("x", "a" * (CALLBACK_DATA_MAX_BYTES + 1))
+    with pytest.raises(CallbackDataError):
+        markup(Button("x", "ñ" * 33))
+    mk = markup(KeyboardBuilder("x", "s").url_btn("web", "https://example.com"))
+    cell = mk.inline_keyboard[0][0]
+    assert cell.url == "https://example.com" and cell.callback_data is None
+    assert _data(markup(Button("x", "a" * CALLBACK_DATA_MAX_BYTES))) == [
+        "a" * CALLBACK_DATA_MAX_BYTES
+    ]
+
+
+def test_keyboard_helpers_visibility_and_edges():
+    kb = KeyboardBuilder("cfg", "s")
+    assert format_label(None, 7) == "7"
+    assert format_label(lambda v: f"#{v}", 2) == "#2"
+    assert format_label("{}!", 2) == "2!"
+    kb.row(kb.btn("oculto", "a"), visible=False)
+    kb.button("oculto", "a", visible=False)
+    kb.choice("pick", [1, 2], visible=False)
+    kb.toggle("t", "T", True, visible=False)
+    assert kb.tabs("tabs", {"a": "A"}, visible=False) == "a"
+    assert kb.tabs("empty", {}) is None
+    assert kb.section("sec", "Sec", visible=False) is False
+    assert (
+        kb.paginate(
+            "p", [1, 2], page_size=1, render=lambda x, i: kb.btn(str(x), "x", x), visible=False
+        )
+        == []
+    )
+    kb.row(kb.refresh_btn("Refrescar"))
+    mk = kb.build()
+    assert _texts(mk) == ["Refrescar"]
+    assert _data(mk) == ["cfg:s:~refresh"]
+
+
+def test_paginate_clamps_corrupt_or_negative_page_and_empty_list():
+    kb = KeyboardBuilder("var", "list", {"page.items": "abc"})
+    assert kb.paginate(
+        "items", [1, 2, 3], page_size=2, render=lambda it, i: kb.btn(str(it), "pick", it)
+    ) == [1, 2]
+    assert kb.view["page.items"] == "0"
+
+    kb2 = KeyboardBuilder("var", "list", {"page.items": "-5"})
+    assert kb2.paginate(
+        "items", [1, 2, 3], page_size=2, render=lambda it, i: kb2.btn(str(it), "pick", it)
+    ) == [1, 2]
+    assert kb2.view["page.items"] == "0"
+
+    kb3 = KeyboardBuilder("var", "list")
+    shown = kb3.paginate(
+        "items",
+        [1, 2, 3, 4],
+        page_size=0,
+        per_row=2,
+        render=lambda it, i: kb3.btn(str(it), "pick", it),
+    )
+    assert shown == [1]
+
+    kb4 = KeyboardBuilder("var", "list")
+    assert (
+        kb4.paginate("items", [], page_size=5, render=lambda it, i: kb4.btn(str(it), "x"))
+        == []
+    )
+
+
 # --- ready-made buttons keep the callback contracts of the handlers ------------
 def test_ready_made_buttons_match_current_keyboards():
     assert _data(B.keyboard(B.prompt_confirm())) == _data(legacy.confirmation_keyboard())
@@ -158,3 +294,10 @@ def test_ready_made_buttons_match_current_keyboards():
         "pipe:retake",
     ]
     assert B.keyboard(None, []).inline_keyboard == []
+    assert _data(B.keyboard(B.regen())) == ["regen"]
+    assert _data(B.keyboard(B.button("Suelto", "ns", "act", "1"))) == ["ns:act:1"]
+    custom = B.confirm_row(
+        "x", yes_action="ok", no_action="ko", yes_label="Sí", no_label="No", arg="a"
+    )
+    assert [b.callback_data for b in custom] == ["x:ok:a", "x:ko:a"]
+    assert [b.text for b in custom] == ["Sí", "No"]

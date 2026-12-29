@@ -8,7 +8,7 @@ used to be copied per handler module.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -57,7 +57,9 @@ def requires(predicate: Callable[["BotDeps", int], bool], text: str) -> Guard:
     return guard
 
 
-def first_denial(guards, deps: "BotDeps", user_id: int, chat: Any) -> str | None:
+def first_denial(
+    guards: Iterable[Guard], deps: "BotDeps", user_id: int, chat: Any
+) -> str | None:
     for guard in guards:
         denial = guard(deps, user_id, chat)
         if denial:

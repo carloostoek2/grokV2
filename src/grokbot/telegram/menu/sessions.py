@@ -10,6 +10,7 @@ previous ``MemoryStorage`` behaviour.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -28,7 +29,7 @@ class MenuSession:
     # Screen id waiting for a text message, or None.
     awaiting: str | None = None
     # Free scratch space for handlers (e.g. a search query, short-id maps).
-    data: dict = field(default_factory=dict)
+    data: dict[str, Any] = field(default_factory=dict)
 
     def params_for(self, screen: str) -> dict[str, str]:
         return self.params.setdefault(screen, {})

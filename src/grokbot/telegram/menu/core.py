@@ -22,6 +22,7 @@ from grokbot.telegram.menu.sessions import MenuSession
 if TYPE_CHECKING:  # pragma: no cover
     from aiogram.types import CallbackQuery
 
+    from grokbot.domain.user_config import UserConfig
     from grokbot.telegram.deps import BotDeps
     from grokbot.telegram.menu.menu import Menu
 
@@ -80,9 +81,22 @@ class Outcome:
         return cls("invalid", text=text, alert=True)
 
     @classmethod
-    def go(cls, screen: str, text: str | None = None, *, flags: Mapping[str, Any] | None = None, **params: Any) -> "Outcome":
+    def go(
+        cls,
+        screen: str,
+        text: str | None = None,
+        *,
+        params: Mapping[str, Any] | None = None,
+        flags: Mapping[str, Any] | None = None,
+    ) -> "Outcome":
         """Navigate to ``screen`` with navigation ``params``."""
-        return cls("go", text=text, screen=screen, params=params, flags=dict(flags or {}))
+        return cls(
+            "go",
+            text=text,
+            screen=screen,
+            params=dict(params or {}),
+            flags=dict(flags or {}),
+        )
 
     @classmethod
     def back(cls, text: str | None = None, *, to: str | None = None, **flags: Any) -> "Outcome":
@@ -131,7 +145,8 @@ class OneOf(ArgSpec):
     """
 
     def __init__(self, options: Iterable[Any] | Callable[["MenuContext"], Iterable[Any]]) -> None:
-        self._options = options
+        # Materialize one-shot iterables so repeated renders/parses keep them.
+        self._options = options if callable(options) else tuple(options)
 
     def options(self, ctx: "MenuContext") -> list[Any]:
         source = self._options(ctx) if callable(self._options) else self._options
@@ -160,7 +175,9 @@ class Int(ArgSpec):
         if not digits or not digits.isdecimal():
             raise InvalidArg
         value = int(raw)
-        if (self.min is not None and value < self.min) or (self.max is not None and value > self.max):
+        if (self.min is not None and value < self.min) or (
+            self.max is not None and value > self.max
+        ):
             raise InvalidArg
         return value
 
@@ -246,14 +263,14 @@ class MenuContext:
         return self.session.view_for(self.screen)
 
     @property
-    def data(self) -> dict:
+    def data(self) -> dict[str, Any]:
         return self.session.data
 
     def flag(self, name: str, default: Any = False) -> Any:
         return self.flags.get(name, default)
 
     @property
-    def cfg(self):
+    def cfg(self) -> "UserConfig":
         """Current :class:`UserConfig` of the panel owner (fresh read)."""
         return self.deps.sessions.get_config(self.uid)
 
