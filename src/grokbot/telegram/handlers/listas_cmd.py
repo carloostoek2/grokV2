@@ -1,136 +1,86 @@
-"""Panel admin `/listas` (handlers, item 5) — CRUD de listas de variables.
+"""Panel admin `/listas` sobre el framework de menús (`telegram/menu/`).
 
-Parity grok ``variables_flow.py``: menú principal → pantalla de lista
-(añadir/editar/eliminar con picker) → entradas de texto FSM (add/edit/template);
-sección de paquetes (ver ítems por campo, activar, exportar JSON y eliminar). El
-I/O de datos se hace por
-:class:`ManageListsUseCase` + el repo ``variables`` del :class:`BotDeps`
-(``get_lists``/``is_valid_list_name``/paquetes); TODO outbound por :class:`ChatUI`
-y ``answer_callback``.
+Árbol y helpers compartidos en :mod:`listas_menu`. Aquí viven:
 
-Autorización del panel (parity variables_flow 145-156): lista explícita
-``variables_admin_ids`` → si no, allowlist ``allowed_telegram_ids`` → si no,
-cualquier usuario es admin.
+* ``home`` — resumen (listas, familia activa, paquete activo, plantilla) y
+  cuatro accesos: **📋 Listas**, **👪 Familias** (``familias_cmd``),
+  **📦 Paquetes** y **✏️ Plantilla**.
+* ``lists`` / ``list`` — selector de listas y vista de ítems (añadir/editar/
+  eliminar). Los pickers de edición y borrado usan paginación (adiós corte en
+  90) y eliminar pide confirmación.
+* ``tmpl`` — entrada de texto (o caption de foto) para la plantilla.
+* ``packages`` / ``pack_view`` / ``pack_list`` — paquetes persistidos (ver
+  ítems por campo, exportar JSON, activar, eliminar con confirmación).
+* ``pack_new_name`` / ``pack_new_json`` — creación en 2 pasos pegando JSON.
 
-Creación de paquetes pegando JSON (parity variables_flow 822-910): FSM de 2
-pasos (``pack_name`` → ``pack_json``) que valida el nombre, pide el JSON y
-persiste+activa con el repo (``save_package``/``activate_package``). El slug se
-valida ANTES de pedir el JSON con un helper local espejo del repo (A1), así el
-nombre mostrado y el guardado coinciden. El resto del flujo de paquetes
-(ver/activar/eliminar) opera sobre payloads ya persistidos.
+Autorización (privado + admin) y panel viejo los resuelve el framework.
 """
 
 from __future__ import annotations
 
-import html
 import json
-import re
 from functools import partial
 
-from aiogram import Dispatcher, F, types
-from aiogram.filters import Command, StateFilter
-from aiogram.fsm.context import FSMContext
+from aiogram import Dispatcher, types
+from aiogram.filters import Command
 
-from grokbot.domain.variables import normalize_items
-from grokbot.telegram.chat_ui import ChatUI
 from grokbot.telegram.deps import BotDeps
-from grokbot.telegram.fsm_states import VAR_TEXT_ENTRY_STATES, VarStates
-from grokbot.telegram.handlers._common import answer_callback
-from grokbot.telegram.keyboards import (
-    package_list_keyboard,
-    packages_keyboard,
-    package_view_keyboard,
-    variables_cancel_keyboard,
-    variables_list_keyboard,
-    variables_menu_keyboard,
-    variables_picker_keyboard,
+from grokbot.telegram.handlers.listas_menu import (
+    LISTAS_MENU,
+    LIST_LABELS,
+    esc,
+    package_lists,
+    pluralized,
+    slugify_package_name,
+    truncate,
 )
-
-# Etiquetas humanas de las listas constantes (parity variables_flow 49-53).
-LIST_LABELS = {
-    "poses": "Poses",
-    "angles": "Ángulos",
-    "actions": "Acciones",
-}
+from grokbot.telegram.menu import Int, MenuContext, OneOf, Outcome, View
 
 # Ítems visibles en la pantalla de lista (límite de texto de Telegram).
 LIST_DISPLAY_MAX = 30
-# Ítems renderizados en el picker (límite de 100 botones inline, con back).
-PICKER_MAX_ITEMS = 90
-# Presupuesto de caracteres del cuerpo al listar ítems de un paquete; Telegram
-# corta en 4096, así que se deja margen para el encabezado y el pie.
+# Ítems por página en los pickers de editar/eliminar.
+PICKER_PAGE_SIZE = 10
+# Presupuesto de caracteres del cuerpo al listar ítems de un paquete.
 PACKAGE_ITEMS_TEXT_MAX = 3500
 
 
 # --------------------------------------------------------------------------- #
-# Helpers de texto (puros)
+# Copy
 # --------------------------------------------------------------------------- #
-
-def _input_text(message: types.Message) -> str:
-    """Texto de una entrada FSM: ``message.text`` o caption de foto."""
-    return (message.text or message.caption or "").strip()
-
-
-def _esc(text: str) -> str:
-    return html.escape(text, quote=False)
-
-
-def _slugify_package_name(name: str) -> str:
-    """Slugify para el FSM de paquetes (espejo de json_variables_repo._slugify).
-
-    Se mantiene EN la capa telegram para no tocar repositories (no-touch del
-    pool); save_package re-slugifica internamente con la misma regla.
-    """
-    return re.sub(r"\W+", "_", name.strip().lower()).strip("_")
-
-
-def _truncate(text: str, limit: int) -> str:
-    """Trunca a ``limit`` reemplazando saltos por espacios (variables_flow 159-163)."""
-    text = str(text).replace("\n", " ")
-    if len(text) <= limit:
-        return text
-    return text[: limit - 1] + "…"
-
-
-def _pluralized(count: int) -> str:
-    return "s" if count != 1 else "n"
-
-
 def _menu_text(
     lists: dict[str, list[str]],
     template: str,
-    families: dict[str, Family] | None = None,
+    families: dict | None = None,
     active_family: str | None = None,
+    active_package: str | None = None,
 ) -> str:
     lines = [
-        "<b>🎛 Listas de variables</b>\n",
         "Se usan en <b>/variables N [familia]</b> para editar imágenes "
         "combinando una opción aleatoria de cada lista.\n",
     ]
     for name, items in lists.items():
         count = len(items)
         label = LIST_LABELS.get(name, name)
-        lines.append(f"• <b>{label}</b>: {count} opcione{_pluralized(count)}")
+        lines.append(f"• <b>{label}</b>: {count} opcione{pluralized(count)}")
     families = families or {}
-    active = _esc(active_family) if active_family else "ninguna"
-    lines.append(f"\n👪 <b>Familias:</b> {len(families)} · activa: <b>{active}</b>")
-    lines.append(f"\n<b>Plantilla:</b> <code>{_esc(_truncate(template, 80))}</code>")
-    lines.append(
-        "\n<i>Placeholders: {pose}, {angle}, {action}.</i> "
-        "Toque una lista para gestionarla."
-    )
+    active_fam = esc(active_family) if active_family else "ninguna"
+    lines.append(f"\n👪 <b>Familias:</b> {len(families)} · activa: <b>{active_fam}</b>")
+    if active_package:
+        lines.append(f"📦 <b>Paquete activo:</b> <b>{esc(active_package)}</b>")
+    lines.append(f"\n<b>Plantilla:</b> <code>{esc(truncate(template, 80))}</code>")
+    lines.append("\n<i>Placeholders: {pose}, {angle}, {action}.</i>")
     return "\n".join(lines)
 
 
 def _list_text(name: str, items: list[str]) -> str:
     label = LIST_LABELS.get(name, name)
     count = len(items)
-    lines = [f"<b>📌 {label}</b> — {count} opcione{_pluralized(count)}\n"]
+    lines = [f"<b>📌 {label}</b> — {count} opcione{pluralized(count)}\n"]
     if not items:
         lines.append("<i>La lista está vacía.</i>")
     shown = items[:LIST_DISPLAY_MAX]
     for i, item in enumerate(shown, 1):
-        lines.append(f"{i}. {_esc(_truncate(item, 80))}")
+        lines.append(f"{i}. {esc(truncate(item, 80))}")
     hidden = len(items) - len(shown)
     if hidden > 0:
         lines.append(f"\n<i>… y {hidden} más (usa Editar/Eliminar para verlas).</i>")
@@ -138,9 +88,9 @@ def _list_text(name: str, items: list[str]) -> str:
 
 
 def _packages_text(packages: list[str], active: str | None) -> str:
-    lines = ["<b>📦 Paquetes de variables</b>\n"]
+    lines = []
     if active:
-        lines.append(f"Activo: <b>{_esc(active)}</b>\n")
+        lines.append(f"Activo: <b>{esc(active)}</b>\n")
     else:
         lines.append("Activo: <i>personalizado (editado a mano)</i>\n")
     if not packages:
@@ -152,27 +102,17 @@ def _packages_text(packages: list[str], active: str | None) -> str:
     return "\n".join(lines)
 
 
-def _package_lists(payload: dict) -> dict[str, list[str]]:
-    """Listas de un payload de paquete (``lists`` o el legacy ``fields``)."""
-    raw = payload.get("lists")
-    if not isinstance(raw, dict):
-        raw = payload.get("fields")
-    if not isinstance(raw, dict):
-        return {}
-    return {str(field): normalize_items(items) for field, items in raw.items()}
-
-
 def _package_view_text(payload: dict) -> str:
     slug = str(payload.get("name") or payload.get("slug") or "?")
-    lists = _package_lists(payload)
+    lists = package_lists(payload)
     template = payload.get("template") or ""
-    lines = [f"<b>📦 {_esc(slug)}</b>", ""]
+    lines = [f"<b>📦 {esc(slug)}</b>", ""]
     for field, items in lists.items():
         label = LIST_LABELS.get(field, field)
         count = len(items)
         lines.append(
-            f"• <b>{label}</b> (<code>{_esc(str(field))}</code>): "
-            f"{count} opcione{_pluralized(count)}"
+            f"• <b>{label}</b> (<code>{esc(str(field))}</code>): "
+            f"{count} opcione{pluralized(count)}"
         )
     families = payload.get("families") or {}
     if families:
@@ -182,28 +122,25 @@ def _package_view_text(payload: dict) -> str:
             label = entry.get("label") if isinstance(entry, dict) else family_id
             mark = " ✅" if family_id == active else ""
             lines.append(
-                f"• <b>{_esc(str(label))}</b> (<code>{_esc(str(family_id))}</code>){mark}"
+                f"• <b>{esc(str(label))}</b> (<code>{esc(str(family_id))}</code>){mark}"
             )
-    lines.append(f"\n<b>Plantilla:</b> <code>{_esc(_truncate(template, 200))}</code>")
+    lines.append(f"\n<b>Plantilla:</b> <code>{esc(truncate(template, 200))}</code>")
     return "\n".join(lines)
 
 
 def _package_list_text(slug: str, field: str, items: list[str]) -> str:
-    """Ítems de un campo del paquete, sin activarlo.
-
-    Ajusta la cantidad visible al presupuesto de caracteres de Telegram en vez
-    de cortar a un número fijo, así se ven todos los ítems cuando caben.
-    """
     label = LIST_LABELS.get(field, field)
     count = len(items)
-    lines = [f"<b>📦 {_esc(slug)} · {_esc(label)}</b> — {count} opcione{_pluralized(count)}\n"]
+    lines = [
+        f"<b>📦 {esc(slug)} · {esc(label)}</b> — {count} opcione{pluralized(count)}\n"
+    ]
     if not items:
         lines.append("<i>La lista está vacía.</i>")
         return "\n".join(lines)
     used = len(lines[0]) + 1
     shown = 0
     for i, item in enumerate(items, 1):
-        line = f"{i}. {_esc(_truncate(item, 100))}"
+        line = f"{i}. {esc(truncate(item, 100))}"
         if used + len(line) + 1 > PACKAGE_ITEMS_TEXT_MAX:
             break
         lines.append(line)
@@ -216,830 +153,443 @@ def _package_list_text(slug: str, field: str, items: list[str]) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Guards
+# Helpers de sesión / params
 # --------------------------------------------------------------------------- #
-def _chat_is_private(chat: types.Chat) -> bool:
-    from grokbot.telegram.middlewares import chat_is_private
-
-    return chat_is_private(chat)
+def _valid_list(ctx: MenuContext, name: str | None) -> bool:
+    return isinstance(name, str) and ctx.deps.variables.is_valid_list_name(name)
 
 
-def _is_admin(deps: BotDeps, user_id: int) -> bool:
-    admins = deps.variables_admin_ids
-    if admins is not None:
-        return user_id in admins
-    allowed = deps.allowed_telegram_ids
-    if allowed is not None:
-        return user_id in allowed
-    return True
+def _active_list(ctx: MenuContext) -> str | None:
+    name = ctx.data.get("list")
+    return name if _valid_list(ctx, name) else None
 
 
-async def _reject_non_private_message(message: types.Message, deps: BotDeps) -> bool:
-    if _chat_is_private(message.chat):
-        return False
-    ui = ChatUI.for_message(deps.gateway, message)
-    await ui.send_text("La administración de variables solo está disponible en chats privados.")
-    return True
+def _active_pack(ctx: MenuContext) -> str | None:
+    slug = ctx.data.get("pack_slug_view")
+    return slug if isinstance(slug, str) and slug else None
 
 
-async def _reject_non_admin_message(message: types.Message, deps: BotDeps) -> bool:
-    if _is_admin(deps, message.from_user.id):
-        return False
-    ui = ChatUI.for_message(deps.gateway, message)
-    await ui.send_text("No tienes permiso para administrar las variables.")
-    return True
-
-
-async def _reject_non_private_callback(callback: types.CallbackQuery, deps: BotDeps) -> bool:
-    if callback.message is not None and _chat_is_private(callback.message.chat):
-        return False
-    await answer_callback(
-        deps.gateway, callback,
-        "La administración de variables solo está disponible en chats privados.",
-        show_alert=True,
-    )
-    return True
-
-
-async def _reject_non_admin_callback(callback: types.CallbackQuery, deps: BotDeps) -> bool:
-    if _is_admin(deps, callback.from_user.id):
-        return False
-    await answer_callback(
-        deps.gateway, callback,
-        "No tienes permiso para administrar las variables.",
-        show_alert=True,
-    )
-    return True
-
-
-async def _reject_stale_callback(
-    callback: types.CallbackQuery,
-    state: FSMContext,
-    deps: BotDeps,
-    *,
-    allowed_states: tuple,
-) -> bool:
-    """Rechaza callbacks de una pantalla vieja (parity variables_flow 114-137)."""
-    data = await state.get_data()
-    stored_id = data.get("vars_message_id")
-    if stored_id is not None and callback.message is not None and callback.message.message_id != stored_id:
-        await answer_callback(
-            deps.gateway, callback,
-            "Esta pantalla ya no está activa. Usa /listas para empezar de nuevo.",
-            show_alert=True,
-        )
-        return True
-    current = await state.get_state()
-    allowed = {st.state for st in allowed_states}
-    if current not in allowed:
-        await answer_callback(
-            deps.gateway, callback,
-            "Esta pantalla ya no está activa. Usa /listas para empezar de nuevo.",
-            show_alert=True,
-        )
-        return True
-    return False
+def _has_items(ctx: MenuContext) -> bool:
+    name = _active_list(ctx)
+    return bool(name and (ctx.deps.manage_lists.get_list(name) or []))
 
 
 # --------------------------------------------------------------------------- #
-# Showers (editan el mensaje del panel y refrescan vars_message_id)
+# Inicio
 # --------------------------------------------------------------------------- #
-async def _set_panel(state: FSMContext, message: types.Message) -> None:
-    await state.set_state(VarStates.menu)
-    await state.update_data(
-        vars_message_id=message.message_id,
-        vars_chat_id=message.chat.id,
-        fam_id=None,
+@LISTAS_MENU.screen("home")
+async def home_screen(ctx: MenuContext) -> View:
+    lists = ctx.deps.variables.get_lists()
+    template = ctx.deps.variables.get_template()
+    families = ctx.deps.manage_lists.list_families()
+    active_fam = ctx.deps.manage_lists.active_family_name()
+    active_pack = ctx.deps.variables.active_package_name()
+    kb = ctx.keyboard()
+    kb.row(
+        kb.nav_btn("📋 Listas", "lists"),
+        kb.nav_btn("👪 Familias", "families"),
     )
-
-
-async def _show_menu(target: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    lists = deps.variables.get_lists()
-    template = deps.variables.get_template()
-    families = deps.manage_lists.list_families()
-    active = deps.manage_lists.active_family_name()
-    await _set_panel(state, target)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        _menu_text(lists, template, families, active),
-        reply_markup=variables_menu_keyboard(lists, LIST_LABELS),
+    kb.row(
+        kb.nav_btn("📦 Paquetes", "packages"),
+        kb.nav_btn("✏️ Plantilla", "tmpl"),
     )
-
-
-async def _show_list(target: types.Message, state: FSMContext, deps: BotDeps, name: str) -> None:
-    items = deps.manage_lists.get_list(name) or []
-    await _set_panel(state, target)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        _list_text(name, items),
-        reply_markup=variables_list_keyboard(name),
-    )
-
-
-async def _show_packages(target: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    packages = deps.variables.list_packages()
-    active = deps.variables.active_package_name()
-    await _set_panel(state, target)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        _packages_text(packages, active),
-        reply_markup=packages_keyboard(packages),
-    )
-
-
-async def _show_package_view(target: types.Message, state: FSMContext, deps: BotDeps, slug: str) -> None:
-    payload = deps.variables.load_package(slug)
-    active = deps.variables.active_package_name()
-    if payload is None:
-        ui = ChatUI.for_message(deps.gateway, target)
-        await ui.edit_text(target.message_id, "<b>📦 Paquete no encontrado.</b>", reply_markup=None)
-        return
-    payload.setdefault("name", slug)
-    lists = _package_lists(payload)
-    text = _package_view_text(payload)
-    if active == slug:
-        text += "\n<i>✅ Este paquete está activo.</i>"
-    await _set_panel(state, target)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        text,
-        reply_markup=package_view_keyboard(slug, active, lists),
-    )
-
-
-async def _show_package_list(
-    target: types.Message, state: FSMContext, deps: BotDeps, slug: str, index: int
-) -> None:
-    """Muestra los ítems de un campo del paquete sin activarlo."""
-    payload = deps.variables.load_package(slug)
-    if payload is None:
-        ui = ChatUI.for_message(deps.gateway, target)
-        await ui.edit_text(target.message_id, "<b>📦 Paquete no encontrado.</b>", reply_markup=None)
-        return
-    fields = list(_package_lists(payload).items())
-    if not 0 <= index < len(fields):
-        ui = ChatUI.for_message(deps.gateway, target)
-        await ui.edit_text(
-            target.message_id,
-            "<b>📦 Ese campo ya no existe en el paquete.</b>",
-            reply_markup=package_list_keyboard(slug),
-        )
-        return
-    field, items = fields[index]
-    await _set_panel(state, target)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        _package_list_text(slug, field, items),
-        reply_markup=package_list_keyboard(slug),
-    )
-
-
-async def _show_new_panel(message: types.Message, state: FSMContext, deps: BotDeps, text: str, keyboard) -> None:
-    """Tras una entrada de texto: mensaje nuevo + borrado best-effort del anterior."""
-    data = await state.get_data()
-    old_chat_id = data.get("vars_chat_id")
-    old_message_id = data.get("vars_message_id")
-    ui = ChatUI.for_message(deps.gateway, message)
-    new_msg = await ui.send_text(text, reply_markup=keyboard)
-    await state.set_state(VarStates.menu)
-    await state.update_data(
-        vars_message_id=new_msg.message_id,
-        vars_chat_id=new_msg.chat_id,
-        fam_id=None,
-    )
-    if old_chat_id and old_message_id:
-        try:
-            await ChatUI(deps.gateway, old_chat_id).delete(old_message_id)
-        except Exception:
-            pass  # best-effort; el stale guard vuelve inertes los botones viejos.
+    return View(_menu_text(lists, template, families, active_fam, active_pack), kb)
 
 
 # --------------------------------------------------------------------------- #
-# /listas
+# Listas (selector + vista + añadir / editar / eliminar)
 # --------------------------------------------------------------------------- #
-async def cmd_listas(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    await state.clear()
-    lists = deps.variables.get_lists()
-    template = deps.variables.get_template()
-    families = deps.manage_lists.list_families()
-    active = deps.manage_lists.active_family_name()
-    await state.set_state(VarStates.menu)
-    ui = ChatUI.for_message(deps.gateway, message)
-    sent = await ui.send_text(
-        _menu_text(lists, template, families, active),
-        reply_markup=variables_menu_keyboard(lists, LIST_LABELS),
+@LISTAS_MENU.screen("lists", parent="home", title="Listas")
+async def lists_screen(ctx: MenuContext) -> View:
+    lists = ctx.deps.variables.get_lists()
+    kb = ctx.keyboard()
+    for name, items in lists.items():
+        label = LIST_LABELS.get(name, name)
+        kb.submenu(f"{label} ({len(items)})", to="list", arg=name)
+    return View("Toca una lista para gestionarla.", kb)
+
+
+@LISTAS_MENU.screen(
+    "list",
+    parent="lists",
+    title=lambda ctx: LIST_LABELS.get(ctx.param("name") or "", ctx.param("name") or "Lista"),
+    param="name",
+    when=lambda ctx: _valid_list(ctx, ctx.param("name")),
+)
+async def list_screen(ctx: MenuContext) -> View:
+    name = ctx.param("name") or ""
+    ctx.data["list"] = name
+    items = ctx.deps.manage_lists.get_list(name) or []
+    kb = ctx.keyboard()
+    kb.row(
+        kb.nav_btn("➕ Añadir", "list_add"),
+        kb.nav_btn("✏️ Editar", "list_edit_pick") if items else None,
     )
-    await state.update_data(vars_message_id=sent.message_id, vars_chat_id=sent.chat_id)
+    kb.button("🗑 Eliminar", "del_open", visible=bool(items))
+    return View(_list_text(name, items), kb)
 
 
-# --------------------------------------------------------------------------- #
-# Navegación: open / back / close / cancel
-# --------------------------------------------------------------------------- #
-async def handle_var_open(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    name = callback.data.split(":", 2)[2]
-    if not deps.variables.is_valid_list_name(name):
-        await answer_callback(deps.gateway, callback, "Lista no válida.", show_alert=True)
-        return
-    await _show_list(callback.message, state, deps, name)
-    await answer_callback(deps.gateway, callback)
+@LISTAS_MENU.action("list", "del_open")
+async def open_del_pick(ctx: MenuContext) -> Outcome:
+    if not _has_items(ctx):
+        return Outcome.invalid("La lista está vacía. Añade elementos primero.")
+    return Outcome.go("list_del_pick")
 
 
-async def handle_var_back(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    await _show_menu(callback.message, state, deps)
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_var_close(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    await state.clear()
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(callback.message.message_id, "Panel de variables cerrado.", reply_markup=None)
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_var_cancel(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    """Cancela una entrada add/edit/template/paquete en curso y vuelve al menú."""
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    current = await state.get_state()
-    # pack_name/pack_json incluidos (paridad variables_flow 374-380): el cancel
-    # desde la creación de paquete vuelve al menú (sin vars_list cae a _show_menu).
-    if current not in VAR_TEXT_ENTRY_STATES:
-        await answer_callback(deps.gateway, callback)
-        return
-    data = await state.get_data()
-    name = data.get("vars_list")
-    if isinstance(name, str) and deps.variables.is_valid_list_name(name):
-        await _show_list(callback.message, state, deps, name)
-    else:
-        await _show_menu(callback.message, state, deps)
-    await answer_callback(deps.gateway, callback)
-
-
-# --------------------------------------------------------------------------- #
-# Añadir / Editar / Eliminar (callbacks)
-# --------------------------------------------------------------------------- #
-async def _begin_add(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps, name: str) -> None:
+@LISTAS_MENU.screen(
+    "list_add",
+    parent="list",
+    title="Añadir",
+    when=lambda ctx: _active_list(ctx) is not None,
+)
+async def list_add_screen(ctx: MenuContext) -> View:
+    name = _active_list(ctx) or ""
     label = LIST_LABELS.get(name, name)
-    await state.set_state(VarStates.add_item)
-    await state.update_data(
-        vars_list=name,
-        vars_message_id=callback.message.message_id,
-        vars_chat_id=callback.message.chat.id,
+    return View(
+        f"➕ <b>Añadir a {label}</b>\n\n"
+        "Envía el nuevo elemento de la lista. Un elemento por mensaje.\n"
+        "Escribe /cancelar para volver."
     )
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(
-        callback.message.message_id,
-        f"➕ <b>Añadir a {label}</b>\n\nEnvía el nuevo elemento de la lista. "
-        f"Un elemento por mensaje.",
-        reply_markup=variables_cancel_keyboard(),
-    )
-    await answer_callback(deps.gateway, callback)
 
 
-async def handle_var_add(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    name = callback.data.split(":", 2)[2]
-    if not deps.variables.is_valid_list_name(name):
-        await answer_callback(deps.gateway, callback, "Lista no válida.", show_alert=True)
-        return
-    await _begin_add(callback, state, deps, name)
+@LISTAS_MENU.on_text("list_add")
+async def on_add_text(ctx: MenuContext, text: str) -> Outcome:
+    name = _active_list(ctx)
+    if name is None:
+        return Outcome.go("lists", "Sesión desactualizada.")
+    err = ctx.deps.manage_lists.validate_item(text)
+    if err:
+        return Outcome.invalid(err)
+    if not ctx.deps.manage_lists.add_item(name, text):
+        return Outcome.invalid("Ese elemento ya existe en la lista.")
+    return Outcome.back("Elemento añadido.", to="list")
 
 
-async def _begin_picker(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps, name: str, action: str) -> None:
-    items = deps.manage_lists.get_list(name) or []
+@LISTAS_MENU.screen(
+    "list_edit_pick",
+    parent="list",
+    title="Editar",
+    when=lambda ctx: _has_items(ctx),
+)
+async def list_edit_pick_screen(ctx: MenuContext) -> View:
+    name = _active_list(ctx) or ""
     label = LIST_LABELS.get(name, name)
-    if not items:
-        await answer_callback(
-            deps.gateway, callback, "La lista está vacía. Añade elementos primero.", show_alert=True,
-        )
-        return
-    verb = "Editar" if action == "edit" else "Eliminar"
-    await _set_panel(state, callback.message)
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(
-        callback.message.message_id,
-        f"<b>{verb} {label}</b>\n\nToca el elemento:",
-        reply_markup=variables_picker_keyboard(name, items, action),
+    items = ctx.deps.manage_lists.get_list(name) or []
+    kb = ctx.keyboard()
+    kb.paginate(
+        "items",
+        items,
+        page_size=PICKER_PAGE_SIZE,
+        render=lambda item, i: kb.btn(f"{i + 1}. {truncate(item, 40)}", "pick", i),
     )
-    await answer_callback(deps.gateway, callback)
+    return View(f"<b>Editar {label}</b>\n\nToca el elemento:", kb)
 
 
-async def handle_var_edit_list(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    name = callback.data.split(":", 2)[2]
-    if not deps.variables.is_valid_list_name(name):
-        await answer_callback(deps.gateway, callback, "Lista no válida.", show_alert=True)
-        return
-    await _begin_picker(callback, state, deps, name, "edit")
+@LISTAS_MENU.action("list_edit_pick", "pick", arg=Int(min=0))
+async def pick_item_to_edit(ctx: MenuContext, index: int) -> Outcome:
+    name = _active_list(ctx)
+    items = ctx.deps.manage_lists.get_list(name) if name else None
+    if not items or not 0 <= index < len(items):
+        return Outcome.invalid("El elemento ya no existe.")
+    ctx.data["edit_index"] = index
+    return Outcome.go("list_edit")
 
 
-async def handle_var_del_list(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    name = callback.data.split(":", 2)[2]
-    if not deps.variables.is_valid_list_name(name):
-        await answer_callback(deps.gateway, callback, "Lista no válida.", show_alert=True)
-        return
-    await _begin_picker(callback, state, deps, name, "del")
-
-
-async def _parse_item_parts(callback: types.CallbackQuery, deps: BotDeps, action: str) -> tuple[str, int] | None:
-    parts = callback.data.split(":")
-    if len(parts) != 5 or parts[2] != action:
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return None
-    _, _, _, name, index_str = parts
-    if not deps.variables.is_valid_list_name(name):
-        await answer_callback(deps.gateway, callback, "Lista no válida.", show_alert=True)
-        return None
-    try:
-        index = int(index_str)
-    except ValueError:
-        await answer_callback(deps.gateway, callback, "Elemento no válido.", show_alert=True)
-        return None
-    return name, index
-
-
-async def handle_var_item_edit(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parsed = await _parse_item_parts(callback, deps, "edit")
-    if parsed is None:
-        return
-    name, index = parsed
-    items = deps.manage_lists.get_list(name) or []
-    if not 0 <= index < len(items):
-        await answer_callback(deps.gateway, callback, "El elemento ya no existe.", show_alert=True)
-        return
+@LISTAS_MENU.screen(
+    "list_edit",
+    parent="list",
+    title="Editar texto",
+    when=lambda ctx: _active_list(ctx) is not None and isinstance(ctx.data.get("edit_index"), int),
+)
+async def list_edit_screen(ctx: MenuContext) -> View:
+    name = _active_list(ctx) or ""
+    index = int(ctx.data.get("edit_index", 0))
+    items = ctx.deps.manage_lists.get_list(name) or []
     label = LIST_LABELS.get(name, name)
-    await state.set_state(VarStates.edit_text)
-    await state.update_data(
-        vars_list=name,
-        vars_index=index,
-        vars_message_id=callback.message.message_id,
-        vars_chat_id=callback.message.chat.id,
-    )
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(
-        callback.message.message_id,
+    current = items[index] if 0 <= index < len(items) else ""
+    return View(
         f"✏️ <b>Editar {label}</b> — elemento {index + 1}\n\n"
-        f"Actual: {_esc(_truncate(items[index], 120))}\n\n"
-        f"Envía el nuevo texto:",
-        reply_markup=variables_cancel_keyboard(),
+        f"Actual: {esc(truncate(current, 120))}\n\n"
+        "Envía el nuevo texto (o /cancelar para volver):"
     )
-    await answer_callback(deps.gateway, callback)
 
 
-async def handle_var_item_del(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parsed = await _parse_item_parts(callback, deps, "del")
-    if parsed is None:
-        return
-    name, index = parsed
-    items = deps.manage_lists.get_list(name) or []
-    if not 0 <= index < len(items):
-        await answer_callback(deps.gateway, callback, "El elemento ya no existe.", show_alert=True)
-        return
+@LISTAS_MENU.on_text("list_edit")
+async def on_edit_text(ctx: MenuContext, text: str) -> Outcome:
+    name = _active_list(ctx)
+    index = ctx.data.get("edit_index")
+    if name is None or not isinstance(index, int):
+        return Outcome.go("lists", "Sesión desactualizada.")
+    err = ctx.deps.manage_lists.validate_item(text)
+    if err:
+        return Outcome.invalid(err)
+    if not ctx.deps.manage_lists.update_item(name, index, text):
+        return Outcome.invalid("No se pudo editar (¿elemento eliminado o duplicado?).")
+    return Outcome.back("Elemento actualizado.", to="list")
+
+
+@LISTAS_MENU.screen(
+    "list_del_pick",
+    parent="list",
+    title="Eliminar",
+    when=lambda ctx: _has_items(ctx),
+)
+async def list_del_pick_screen(ctx: MenuContext) -> View:
+    name = _active_list(ctx) or ""
+    label = LIST_LABELS.get(name, name)
+    items = ctx.deps.manage_lists.get_list(name) or []
+    kb = ctx.keyboard()
+    kb.paginate(
+        "items",
+        items,
+        page_size=PICKER_PAGE_SIZE,
+        render=lambda item, i: kb.btn(f"{i + 1}. {truncate(item, 40)}", "ask", i),
+    )
+    return View(f"<b>Eliminar de {label}</b>\n\nToca el elemento:", kb)
+
+
+@LISTAS_MENU.action("list_del_pick", "ask", arg=Int(min=0))
+async def ask_delete_item(ctx: MenuContext, index: int) -> Outcome:
+    name = _active_list(ctx)
+    items = ctx.deps.manage_lists.get_list(name) if name else None
+    if not items or not 0 <= index < len(items):
+        return Outcome.invalid("El elemento ya no existe.")
+    return Outcome.confirm(
+        f"¿Eliminar elemento {index + 1}?\n\n<i>{esc(truncate(items[index], 120))}</i>",
+        action="del_do",
+        arg=index,
+    )
+
+
+@LISTAS_MENU.action("list_del_pick", "del_do", arg=Int(min=0))
+async def delete_item_confirmed(ctx: MenuContext, index: int) -> Outcome:
+    name = _active_list(ctx)
+    items = ctx.deps.manage_lists.get_list(name) if name else None
+    if not items or not 0 <= index < len(items):
+        return Outcome.invalid("El elemento ya no existe.")
     removed = items[index]
-    deps.manage_lists.delete_item(name, index)
-    await _show_list(callback.message, state, deps, name)
-    await answer_callback(deps.gateway, callback, f"Eliminado: {_truncate(removed, 40)}")
+    ctx.deps.manage_lists.delete_item(name, index)
+    return Outcome.back(f"Eliminado: {truncate(removed, 40)}", to="list")
 
 
-async def handle_var_tmpl(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    template = deps.variables.get_template()
-    await state.set_state(VarStates.template)
-    await state.update_data(
-        vars_message_id=callback.message.message_id,
-        vars_chat_id=callback.message.chat.id,
-    )
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(
-        callback.message.message_id,
+# --------------------------------------------------------------------------- #
+# Plantilla
+# --------------------------------------------------------------------------- #
+@LISTAS_MENU.screen("tmpl", parent="home", title="Plantilla")
+async def tmpl_screen(ctx: MenuContext) -> View:
+    template = ctx.deps.variables.get_template()
+    return View(
         "✏️ <b>Plantilla del prompt</b>\n\n"
         "Usa los placeholders <code>{pose}</code>, "
         "<code>{angle}</code> y <code>{action}</code> para insertar las "
         "opciones aleatorias.\n\n"
-        f"Actual: <code>{_esc(_truncate(template, 200))}</code>\n\n"
-        "Envía la nueva plantilla:",
-        reply_markup=variables_cancel_keyboard(),
-    )
-    await answer_callback(deps.gateway, callback)
-
-
-# --------------------------------------------------------------------------- #
-# Entradas de texto FSM (add / edit / template)
-# --------------------------------------------------------------------------- #
-async def _session_outdated(message: types.Message, deps: BotDeps) -> None:
-    ui = ChatUI.for_message(deps.gateway, message)
-    await ui.send_text("Sesión desactualizada. Usa /listas de nuevo.")
-
-
-async def handle_add_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    data = await state.get_data()
-    name = data.get("vars_list")
-    if not isinstance(name, str) or not deps.variables.is_valid_list_name(name):
-        await state.clear()
-        await _session_outdated(message, deps)
-        return
-    text = _input_text(message)
-    err = deps.manage_lists.validate_item(text)
-    if err:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text(err)
-        return
-    if not deps.manage_lists.add_item(name, text):
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("Ese elemento ya existe en la lista.")
-        return
-    items = deps.manage_lists.get_list(name) or []
-    await _show_new_panel(
-        message, state, deps,
-        _list_text(name, items),
-        variables_list_keyboard(name),
+        f"Actual: <code>{esc(truncate(template, 200))}</code>\n\n"
+        "Envía la nueva plantilla (o /cancelar para volver):"
     )
 
 
-async def handle_edit_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    data = await state.get_data()
-    name = data.get("vars_list")
-    index = data.get("vars_index")
-    if not isinstance(name, str) or not deps.variables.is_valid_list_name(name) or not isinstance(index, int):
-        await state.clear()
-        await _session_outdated(message, deps)
-        return
-    text = _input_text(message)
-    err = deps.manage_lists.validate_item(text)
-    if err:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text(err)
-        return
-    if not deps.manage_lists.update_item(name, index, text):
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("No se pudo editar (¿elemento eliminado o duplicado?).")
-        return
-    items = deps.manage_lists.get_list(name) or []
-    await _show_new_panel(
-        message, state, deps,
-        _list_text(name, items),
-        variables_list_keyboard(name),
-    )
-
-
-async def handle_template_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    text = _input_text(message)
+@LISTAS_MENU.on_text("tmpl")
+async def on_template_text(ctx: MenuContext, text: str) -> Outcome:
     if len(text) < 3:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("La plantilla es demasiado corta.")
-        return
-    if not deps.manage_lists.set_template(text):
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("No se pudo guardar la plantilla.")
-        return
-    lists = deps.variables.get_lists()
-    template = deps.variables.get_template()
-    families = deps.manage_lists.list_families()
-    active = deps.manage_lists.active_family_name()
-    await _show_new_panel(
-        message, state, deps,
-        _menu_text(lists, template, families, active),
-        variables_menu_keyboard(lists, LIST_LABELS),
-    )
+        return Outcome.invalid("La plantilla es demasiado corta.")
+    if not ctx.deps.manage_lists.set_template(text):
+        return Outcome.invalid("No se pudo guardar la plantilla.")
+    return Outcome.back("Plantilla actualizada.", to="home")
 
 
 # --------------------------------------------------------------------------- #
-# Paquetes (ver / activar / eliminar / crear con JSON)
+# Paquetes (ver / ítems / exportar / activar / eliminar / crear)
 # --------------------------------------------------------------------------- #
-async def handle_var_packs(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    await _show_packages(callback.message, state, deps)
-    await answer_callback(deps.gateway, callback)
+@LISTAS_MENU.screen("packages", parent="home", title="Paquetes")
+async def packages_screen(ctx: MenuContext) -> View:
+    packages = ctx.deps.variables.list_packages()
+    active = ctx.deps.variables.active_package_name()
+    kb = ctx.keyboard()
+    for slug in packages:
+        mark = " ✅" if slug == active else ""
+        kb.submenu(f"📦 {slug}{mark}", to="pack_view", arg=slug)
+    kb.submenu("➕ Crear paquete", to="pack_new_name")
+    return View(_packages_text(packages, active), kb)
 
 
-async def handle_pack_view(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parts = callback.data.split(":")
-    if len(parts) != 4:
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return
-    slug = parts[3]
-    if not deps.variables.package_exists(slug):
-        await answer_callback(deps.gateway, callback, "Paquete no encontrado.", show_alert=True)
-        return
-    await _show_package_view(callback.message, state, deps, slug)
-    await answer_callback(deps.gateway, callback)
+@LISTAS_MENU.screen(
+    "pack_view",
+    parent="packages",
+    title=lambda ctx: ctx.param("slug") or "Paquete",
+    param="slug",
+    when=lambda ctx: bool(ctx.param("slug")) and ctx.deps.variables.package_exists(ctx.param("slug") or ""),
+)
+async def pack_view_screen(ctx: MenuContext) -> View:
+    slug = ctx.param("slug") or ""
+    ctx.data["pack_slug_view"] = slug
+    payload = ctx.deps.variables.load_package(slug)
+    if payload is None:
+        return View("<b>📦 Paquete no encontrado.</b>")
+    payload.setdefault("name", slug)
+    active = ctx.deps.variables.active_package_name()
+    lists = package_lists(payload)
+    text = _package_view_text(payload)
+    if active == slug:
+        text += "\n<i>✅ Este paquete está activo.</i>"
+    kb = ctx.keyboard()
+    for index, (field, items) in enumerate(lists.items()):
+        kb.submenu(f"👁 {truncate(field, 40)} ({len(items)})", to="pack_list", arg=index)
+    kb.button("⬇️ Exportar JSON", "export")
+    kb.button("✔ Activar", "activate", visible=active != slug)
+    kb.button("🗑 Eliminar", "del_ask")
+    return View(text, kb)
 
 
-async def handle_pack_list(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    """Ver los ítems de un campo del paquete (sin activarlo)."""
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parts = callback.data.split(":")
-    if len(parts) != 5 or parts[2] != "list":
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return
-    _, _, _, slug, index_str = parts
-    if not deps.variables.package_exists(slug):
-        await answer_callback(deps.gateway, callback, "Paquete no encontrado.", show_alert=True)
-        return
-    try:
-        index = int(index_str)
-    except ValueError:
-        await answer_callback(deps.gateway, callback, "Campo no válido.", show_alert=True)
-        return
-    await _show_package_list(callback.message, state, deps, slug, index)
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_pack_export(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    """Envía el JSON del paquete como documento para exportarlo fuera del bot."""
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parts = callback.data.split(":")
-    if len(parts) != 4:
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return
-    slug = parts[3]
-    document = deps.manage_lists.package_export(slug)
+@LISTAS_MENU.action("pack_view", "export")
+async def export_package(ctx: MenuContext) -> Outcome:
+    slug = _active_pack(ctx)
+    document = ctx.deps.manage_lists.package_export(slug) if slug else None
     if document is None:
-        await answer_callback(deps.gateway, callback, "Paquete no encontrado.", show_alert=True)
-        return
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.send_document(
+        return Outcome.invalid("Paquete no encontrado.")
+    await ctx.ui.send_document(
         document,
         filename=f"{slug}.json",
-        caption=f"📦 Paquete <b>{_esc(slug)}</b>",
+        caption=f"📦 Paquete <b>{esc(slug)}</b>",
     )
-    await answer_callback(deps.gateway, callback, "Paquete exportado.")
+    return Outcome.noop("Paquete exportado.")
 
 
-async def handle_pack_activate(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parts = callback.data.split(":")
-    if len(parts) != 4:
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return
-    slug = parts[3]
-    if not deps.variables.activate_package(slug):
-        await answer_callback(deps.gateway, callback, "No se pudo activar el paquete.", show_alert=True)
-        return
-    await _show_package_view(callback.message, state, deps, slug)
-    await answer_callback(deps.gateway, callback, f"✅ Paquete activado: {slug}")
+@LISTAS_MENU.action("pack_view", "activate")
+async def activate_package(ctx: MenuContext) -> Outcome:
+    slug = _active_pack(ctx)
+    if not slug or not ctx.deps.variables.activate_package(slug):
+        return Outcome.invalid("No se pudo activar el paquete.")
+    return Outcome.refresh(f"✅ Paquete activado: {slug}")
 
 
-async def handle_pack_del(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    parts = callback.data.split(":")
-    if len(parts) != 4:
-        await answer_callback(deps.gateway, callback, "Acción no válida.", show_alert=True)
-        return
-    slug = parts[3]
-    if deps.variables.active_package_name() == slug:
-        await answer_callback(deps.gateway, callback, "El paquete activo no se puede eliminar.", show_alert=True)
-        return
-    if not deps.variables.delete_package(slug):
-        await answer_callback(deps.gateway, callback, "No se pudo eliminar el paquete.", show_alert=True)
-        return
-    await _show_packages(callback.message, state, deps)
-    await answer_callback(deps.gateway, callback, f"Eliminado: {slug}")
-
-
-async def handle_pack_new(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    """Arranca el FSM de creación de paquete (parity variables_flow 822-840)."""
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_non_admin_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(VarStates.menu,)):
-        return
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(
-        callback.message.message_id,
-        "➕ <b>Crear paquete</b>\n\nEnvía el <b>nombre</b> del paquete (ej. <i>2b_outfits</i>):",
-        reply_markup=variables_cancel_keyboard(),
-    )
-    await state.set_state(VarStates.pack_name)
-    await state.update_data(
-        vars_message_id=callback.message.message_id,
-        vars_chat_id=callback.message.chat.id,
-    )
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_pack_name_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    """Valida el nombre del paquete y pasa a pedir el JSON (variables_flow 843-880)."""
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    name = _input_text(message)
-    slug = _slugify_package_name(name)
+@LISTAS_MENU.action("pack_view", "del_ask")
+async def ask_delete_package(ctx: MenuContext) -> Outcome:
+    slug = _active_pack(ctx)
     if not slug:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("El nombre no es válido. Usa letras, números o espacios.")
-        return  # sigue en pack_name: un nombre inválido no avanza el FSM
-    data = await state.get_data()
-    old_chat_id = data.get("vars_chat_id")
-    old_message_id = data.get("vars_message_id")
-    await state.set_state(VarStates.pack_json)
-    await state.update_data(
-        pack_name=name,
-        pack_slug=slug,
-        vars_message_id=message.message_id,
-        vars_chat_id=message.chat.id,
+        return Outcome.invalid("Paquete no encontrado.")
+    if ctx.deps.variables.active_package_name() == slug:
+        return Outcome.invalid("El paquete activo no se puede eliminar.")
+    return Outcome.confirm(
+        f"¿Eliminar el paquete <b>{esc(slug)}</b>?",
+        action="del_do",
     )
-    ui = ChatUI.for_message(deps.gateway, message)
-    prompt_msg = await ui.send_text(
-        "Ahora envía el <b>JSON</b> del paquete:\n\n"
-        "<code>{ \"lists\": { \"poses\": [...], \"angles\": [...], \"actions\": [...] }, "
-        "\"template\": \"...\" }</code>\n\n"
-        "También acepta <code>fields</code> en lugar de <code>lists</code>.",
-        reply_markup=variables_cancel_keyboard(),
-    )
-    await state.update_data(
-        vars_message_id=prompt_msg.message_id,
-        vars_chat_id=prompt_msg.chat_id,
-    )
-    if old_chat_id and old_message_id:
-        try:
-            await ChatUI(deps.gateway, old_chat_id).delete(old_message_id)
-        except Exception:
-            pass  # best-effort; el stale guard vuelve inertes los botones viejos.
 
 
-async def handle_pack_json_text(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    """Parsea el JSON, persiste el paquete y lo activa (variables_flow 883-910)."""
-    if await _reject_non_private_message(message, deps):
-        return
-    if await _reject_non_admin_message(message, deps):
-        return
-    data = await state.get_data()
-    name = data.get("pack_name")
-    slug = data.get("pack_slug")
-    if not name or not slug:
-        await state.clear()
-        await _session_outdated(message, deps)
-        return
+@LISTAS_MENU.action("pack_view", "del_do")
+async def delete_package_confirmed(ctx: MenuContext) -> Outcome:
+    slug = _active_pack(ctx)
+    if not slug:
+        return Outcome.invalid("Paquete no encontrado.")
+    if ctx.deps.variables.active_package_name() == slug:
+        return Outcome.invalid("El paquete activo no se puede eliminar.")
+    if not ctx.deps.variables.delete_package(slug):
+        return Outcome.invalid("No se pudo eliminar el paquete.")
+    return Outcome.back(f"Eliminado: {slug}", to="packages")
+
+
+@LISTAS_MENU.screen(
+    "pack_list",
+    parent="pack_view",
+    title="Ítems",
+    param="index",
+    when=lambda ctx: _active_pack(ctx) is not None and ctx.deps.variables.package_exists(_active_pack(ctx) or ""),
+)
+async def pack_list_screen(ctx: MenuContext) -> View:
+    slug = _active_pack(ctx) or ""
+    payload = ctx.deps.variables.load_package(slug)
+    if payload is None:
+        return View("<b>📦 Paquete no encontrado.</b>")
+    raw_index = ctx.param("index") or ""
     try:
-        payload = json.loads(_input_text(message))
-    except json.JSONDecodeError:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text("JSON inválido. Revisa el formato e inténtalo de nuevo.")
-        return  # sigue en pack_json: reintenta con un JSON válido
-    ok, err = deps.variables.save_package(name, payload)
-    if not ok:
-        ui = ChatUI.for_message(deps.gateway, message)
-        await ui.send_text(f"No se pudo guardar el paquete: {_esc(str(err))}")
-        return
-    deps.variables.activate_package(name)  # el repo slugifica internamente (A1)
-    lists = deps.variables.get_lists()
-    template = deps.variables.get_template()
-    families = deps.manage_lists.list_families()
-    active = deps.manage_lists.active_family_name()
-    await _show_new_panel(
-        message, state, deps,
-        _menu_text(lists, template, families, active),
-        variables_menu_keyboard(lists, LIST_LABELS),
+        index = int(raw_index)
+    except ValueError:
+        return View("<b>📦 Campo no válido.</b>")
+    fields = list(package_lists(payload).items())
+    if not 0 <= index < len(fields):
+        return View("<b>📦 Ese campo ya no existe en el paquete.</b>")
+    field, items = fields[index]
+    return View(_package_list_text(slug, field, items))
+
+
+@LISTAS_MENU.screen("pack_new_name", parent="packages", title="Nuevo paquete")
+async def pack_new_name_screen(ctx: MenuContext) -> View:
+    return View(
+        "➕ <b>Crear paquete</b>\n\n"
+        "Envía el <b>nombre</b> del paquete (ej. <i>2b_outfits</i>).\n"
+        "Escribe /cancelar para volver."
     )
-    ui = ChatUI.for_message(deps.gateway, message)
-    await ui.send_text(f"✅ Paquete <b>{_esc(slug)}</b> creado y activado.")
+
+
+@LISTAS_MENU.on_text("pack_new_name")
+async def on_pack_name_text(ctx: MenuContext, text: str) -> Outcome:
+    slug = slugify_package_name(text)
+    if not slug:
+        return Outcome.invalid("El nombre no es válido. Usa letras, números o espacios.")
+    ctx.data["pack_name"] = text
+    ctx.data["pack_slug"] = slug
+    return Outcome.go("pack_new_json")
+
+
+@LISTAS_MENU.screen(
+    "pack_new_json",
+    parent="packages",
+    title="JSON del paquete",
+    when=lambda ctx: bool(ctx.data.get("pack_name")) and bool(ctx.data.get("pack_slug")),
+)
+async def pack_new_json_screen(ctx: MenuContext) -> View:
+    return View(
+        "Ahora envía el <b>JSON</b> del paquete:\n\n"
+        '<code>{ "lists": { "poses": [...], "angles": [...], "actions": [...] }, '
+        '"template": "..." }</code>\n\n'
+        "También acepta <code>fields</code> en lugar de <code>lists</code>.\n"
+        "Escribe /cancelar para volver."
+    )
+
+
+@LISTAS_MENU.on_text("pack_new_json")
+async def on_pack_json_text(ctx: MenuContext, text: str) -> Outcome:
+    name = ctx.data.get("pack_name")
+    slug = ctx.data.get("pack_slug")
+    if not name or not slug:
+        return Outcome.go("packages", "Sesión desactualizada.")
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return Outcome.invalid("JSON inválido. Revisa el formato e inténtalo de nuevo.")
+    ok, err = ctx.deps.variables.save_package(name, payload)
+    if not ok:
+        return Outcome.invalid(f"No se pudo guardar el paquete: {esc(str(err))}")
+    ctx.deps.variables.activate_package(name)
+    return Outcome.go("home", f"✅ Paquete {slug} creado y activado.")
 
 
 # --------------------------------------------------------------------------- #
-# Registro
+# Comando y registro
 # --------------------------------------------------------------------------- #
+async def cmd_listas(message: types.Message, deps: BotDeps) -> None:
+    await LISTAS_MENU.open_from(message, deps)
+
+
 def register_listas(dp: Dispatcher, deps: BotDeps) -> None:
+    """Registra `/listas` y el menú ``var`` (callbacks + entradas de texto).
+
+    Importa ``familias_cmd`` para que sus pantallas queden registradas en
+    :data:`LISTAS_MENU` antes de validar el árbol.
+    """
+    from grokbot.telegram.handlers import familias_cmd  # noqa: F401
+
     dp.message.register(partial(cmd_listas, deps=deps), Command("listas"))
-    # Texto plano o foto+caption (el caption alimenta la misma entrada FSM).
-    _listas_input = F.text | (F.photo & F.caption)
-    dp.message.register(partial(handle_add_text, deps=deps), StateFilter(VarStates.add_item), _listas_input)
-    dp.message.register(partial(handle_edit_text, deps=deps), StateFilter(VarStates.edit_text), _listas_input)
-    dp.message.register(partial(handle_template_text, deps=deps), StateFilter(VarStates.template), _listas_input)
-    dp.message.register(partial(handle_pack_name_text, deps=deps), StateFilter(VarStates.pack_name), _listas_input)
-    dp.message.register(partial(handle_pack_json_text, deps=deps), StateFilter(VarStates.pack_json), _listas_input)
-    dp.callback_query.register(partial(handle_var_open, deps=deps), lambda c: c.data and c.data.startswith("var:open:"))
-    dp.callback_query.register(partial(handle_var_add, deps=deps), lambda c: c.data and c.data.startswith("var:add:"))
-    dp.callback_query.register(partial(handle_var_edit_list, deps=deps), lambda c: c.data and c.data.startswith("var:edit:"))
-    dp.callback_query.register(partial(handle_var_del_list, deps=deps), lambda c: c.data and c.data.startswith("var:del:"))
-    dp.callback_query.register(partial(handle_var_item_edit, deps=deps), lambda c: c.data and c.data.startswith("var:item:edit:"))
-    dp.callback_query.register(partial(handle_var_item_del, deps=deps), lambda c: c.data and c.data.startswith("var:item:del:"))
-    dp.callback_query.register(partial(handle_var_tmpl, deps=deps), lambda c: c.data == "var:tmpl")
-    dp.callback_query.register(partial(handle_var_cancel, deps=deps), lambda c: c.data == "var:cancel")
-    dp.callback_query.register(partial(handle_var_back, deps=deps), lambda c: c.data in ("var:back", "var:pack:back"))
-    dp.callback_query.register(partial(handle_var_close, deps=deps), lambda c: c.data == "var:close")
-    dp.callback_query.register(partial(handle_var_packs, deps=deps), lambda c: c.data == "var:packs")
-    dp.callback_query.register(partial(handle_pack_view, deps=deps), lambda c: c.data and c.data.startswith("var:pack:view:"))
-    dp.callback_query.register(partial(handle_pack_list, deps=deps), lambda c: c.data and c.data.startswith("var:pack:list:"))
-    dp.callback_query.register(partial(handle_pack_export, deps=deps), lambda c: c.data and c.data.startswith("var:pack:export:"))
-    dp.callback_query.register(partial(handle_pack_activate, deps=deps), lambda c: c.data and c.data.startswith("var:pack:activate:"))
-    dp.callback_query.register(partial(handle_pack_del, deps=deps), lambda c: c.data and c.data.startswith("var:pack:del:"))
-    dp.callback_query.register(partial(handle_pack_new, deps=deps), lambda c: c.data == "var:pack:new")
+    LISTAS_MENU.register(dp, deps)
 
 
 __all__ = [
-    "register_listas",
-    "cmd_listas",
-    "_menu_text",
+    "LIST_DISPLAY_MAX",
+    "PICKER_PAGE_SIZE",
     "_list_text",
-    "_packages_text",
-    "_package_view_text",
+    "_menu_text",
     "_package_list_text",
+    "_package_view_text",
+    "_packages_text",
+    "cmd_listas",
+    "register_listas",
 ]

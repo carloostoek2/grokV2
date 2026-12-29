@@ -209,6 +209,57 @@ imágenes y abriría un job condenado (parity grok). Tests:
 `tests/unit/telegram/handlers/test_generation.py`
 (`test_album_comfyui_edits_sequentially`, `test_album_comfyui_video_flow_silent`).
 
+### Teclados transaccionales sobre `menu.buttons` y `ActionRouter` (2026-12-29)
+
+Fase 4 del sistema de menús: todos los builders restantes de `keyboards.py`
+(confirmar prompt, face swap, cancelar job, regenerar, cadena ComfyUI `pipe:*` y
+refine) delegan en `telegram/menu/buttons.py`, manteniendo una única fuente de labels y
+`callback_data`. `handlers/jobs.py` (`cancel_job`, `refine_noop`, `refine`) despacha
+sus callbacks con `ActionRouter`, con garantía de respuesta única. Sin cambios visibles
+para el usuario.
+
+### Menú `/listas` jerárquico (2026-12-29)
+
+`/listas` (junto con familias y paquetes) migra al framework `telegram/menu/` y retira
+por completo el FSM de aiogram (`VarStates`, `VAR_TEXT_ENTRY_STATES` y `fsm_states.py`
+eliminados; todos los paneles usan `MenuSessions`):
+
+- **Inicio**: resumen (listas, familia activa, paquete activo, plantilla) con cuatro
+  accesos: **📋 Listas**, **👪 Familias**, **📦 Paquetes** y **✏️ Plantilla**.
+- **Listas**: selector de listas, vista de ítems, añadir (texto), editar y eliminar con
+  pickers paginados (**sin el corte en 90 ítems**) y confirmación antes de borrar.
+- **Familias**: lista, detalle (activar/desactivar, reemplazar JSON en un paso,
+  eliminar con confirmación) y creación en dos pasos pegando JSON.
+- **Paquetes**: lista, vista (ítems por campo, exportar JSON, activar, eliminar con
+  confirmación) y creación en dos pasos pegando JSON.
+- **Entradas de texto / foto+caption**: `generation.py` consulta
+  `deps.menus.awaiting_input(uid)` para no encolar generaciones mientras cualquier menú
+  espera entrada (incluye plantilla de `/listas` y búsqueda de LoRA en `/config`).
+- Los paneles viejos abiertos antes del cambio quedan inertes con el aviso de pantalla no
+  activa.
+
+### Menú `/config` jerárquico (2026-12-29)
+
+`/config` (y `/model`) migra al framework `telegram/menu/` y deja de usar el FSM
+(`ConfigStates` retirado; el estado vive en `MenuSessions`). El panel se organiza como
+árbol con breadcrumb y pie automático (`← Volver` / `✖ Cerrar`):
+
+- **Inicio**: resumen del modelo activo con dos caminos: **⚙️ Ajustes de `<activo>`** y
+  **🔁 Cambiar modelo** (pestañas **🖼 Imagen · 🎬 Video · 🧰 Herramientas**).
+- **Grok Imagine / Nano Banana**: resumen + pickers de proveedor y calidad/variante que
+  regresan solos a su pantalla.
+- **Grok Imagine Video**: resumen + pickers de modelo, duración, aspecto, resolución,
+  modo (solo con Kie.ai) y proveedor.
+- **ComfyUI**: resumen (tarjeta, flujo, semilla, LoRAs extra, expansor) + tres
+  submenús: **🧩 Flujo** (pestañas **🖼 Generar · ✏️ Editar · 🎬 Video** agrupadas
+  desde `_meta`), **🎨 LoRAs** (stack extra, catálogo paginado, búsqueda con resultados
+  paginados, vaciar con confirmación) y **⚙️ Ajustes** (semilla con entrada de número fijo
+  por texto y toggle de expansor solo en flujos compatibles).
+- **Atajos**: `/imagine`, `/nano` y `/video` activan el modelo y abren directo sus
+  ajustes; `/semilla` sigue operando por comando.
+- Los paneles viejos abiertos antes del cambio quedan inertes con el aviso de pantalla no
+  activa.
+
 ### Integración ComfyUI por API HTTP/WS — slice 2026-09-05 (`aa65651`→`e5ead0e`)
 
 El provider ComfyUI dejó de ejecutar scripts en la GPU (`gen_comfy.py` vía SSH/scp) y

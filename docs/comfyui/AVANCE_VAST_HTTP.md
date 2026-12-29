@@ -209,9 +209,14 @@ directa no se toca). Contrato:
    - `supports_source: true` + `source_node`/`source_input` = el flujo **admite** foto (el
      provider la sube y parchea ese nodo).
    - `prompt_expander_node` = id del nodo booleano que enciende/apaga el expansor de prompt
-     (PE). El usuario puede apagarlo por flujo desde `/config` (🧠 Expansor de prompt):
-     `render(prompt_expander=False)` escribe `false` en ese nodo y el grafo usa el prompt
-     crudo. Un flujo sin la clave no muestra el toggle y no ejecuta ningún PE.
+     (PE). El usuario puede apagarlo por flujo desde `/config` → ComfyUI → **⚙️ Ajustes**
+     (🧠 Expansor de prompt): `render(prompt_expander=False)` escribe `false` en ese nodo
+     y el grafo usa el prompt crudo. Un flujo sin la clave no muestra el toggle y no
+     ejecuta ningún PE.
+   - `menu_group` *(opcional)* = pestaña de `/config` → ComfyUI → **🧩 Flujo**
+     (`"generate"` | `"edit"` | `"video"`). Si se omite, `resolver.flow_menu_group` la
+     deriva de `media_type` (video → `video`) y `requires_source` (true → `edit`; resto →
+     `generate`). Agregar un flujo sigue sin exigir tocar el menú.
    - `prompt_text_node` = id del nodo cuyo output de texto publica el prompt **efectivo**
      que consumió el grafo (los flujos MiniMax apuntan al `PreviewAny` que alimenta la
      condicional positiva). El provider lo lee de `/history` →

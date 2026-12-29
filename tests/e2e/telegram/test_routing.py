@@ -36,12 +36,48 @@ async def test_routing_start_welcome():
     assert any("Envame un prompt y te genero la imagen" in t for t in texts)
 
 
-async def test_routing_config_models_screen():
+async def test_routing_config_home_screen():
     deps = make_deps()
     dp, deps = make_dispatcher(deps)
     await dp.feed_update(_BOT, message_update(text_message("/config")))
     sent = deps.gateway.calls_by_method("send_message")[-1]
-    assert sent["text"] == "Selecciona el modelo:"
+    assert sent["text"].startswith("<b>⚙️ Configuración</b>\n\nModelo activo:")
+
+
+async def test_routing_comfyui_flow_tab_and_video_picker():
+    deps = make_deps()
+    deps.update_config.set_model(USER_ID, "comfyui")
+    dp, deps = make_dispatcher(deps)
+    await dp.feed_update(_BOT, message_update(text_message("/config")))
+    mid = deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+    await dp.feed_update(_BOT, callback_update(callback_query("cfg:comfyui:~open", message_id=mid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("cfg:comfy_flow:~open", message_id=mid)))
+    await dp.feed_update(
+        _BOT, callback_update(callback_query("cfg:comfy_flow:~tab:group.generate", message_id=mid))
+    )
+    await dp.feed_update(
+        _BOT, callback_update(callback_query("cfg:comfy_flow:pick:agil_moody", message_id=mid))
+    )
+    assert deps.sessions.get_config(USER_ID).comfyui.model == "agil_moody"
+
+    await dp.feed_update(_BOT, message_update(text_message("/video")))
+    vid = deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+    await dp.feed_update(_BOT, callback_update(callback_query("cfg:video_duration:~open", message_id=vid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("cfg:video_duration:pick:10", message_id=vid)))
+    assert deps.sessions.get_config(USER_ID).video.duration == 10
+
+
+async def test_routing_listas_add_item_and_plain_prompt_unaffected():
+    deps = make_deps()
+    dp, deps = make_dispatcher(deps)
+    await dp.feed_update(_BOT, message_update(text_message("/listas")))
+    mid = deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+    await dp.feed_update(_BOT, callback_update(callback_query("var:lists:~open", message_id=mid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("var:list:~open:poses", message_id=mid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("var:list_add:~open", message_id=mid)))
+    await dp.feed_update(_BOT, message_update(text_message("saltando feliz", message_id=9)))
+    assert "saltando feliz" in deps.manage_lists.get_list("poses")
+    assert deps.menus.awaiting_input(USER_ID) is None
 
 
 async def test_routing_confirm_no_cancels():
