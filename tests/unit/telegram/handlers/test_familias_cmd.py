@@ -373,3 +373,17 @@ async def test_create_family_rejects_unknown_value_without_leaving_state():
         message_update(text_message('{"label": "Mirror", "pools": {"poses": ["de pie"]}}')),
     )
     assert deps.variables.get_family("mirror") is not None
+
+
+async def test_family_save_error_escapes_html():
+    dp, deps = await _open_listas(make_deps(variables=_repo(with_family=False)))
+    mid = _panel_id(deps)
+
+    await _cb(dp, "var:fam_new_name:~open", mid)
+    await dp.feed_update(_BOT, message_update(text_message("mirror")))
+    await dp.feed_update(
+        _BOT,
+        message_update(text_message('{"label": "L", "pools": {"<b>x</b>": ["a"]}}')),
+    )
+
+    assert any("&lt;b&gt;x&lt;/b&gt;" in text for text in _texts(deps))

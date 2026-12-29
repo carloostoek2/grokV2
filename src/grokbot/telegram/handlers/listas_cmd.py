@@ -558,7 +558,7 @@ async def on_pack_json_text(ctx: MenuContext, text: str) -> Outcome:
         return Outcome.invalid("JSON inválido. Revisa el formato e inténtalo de nuevo.")
     ok, err = ctx.deps.variables.save_package(name, payload)
     if not ok:
-        return Outcome.invalid(f"No se pudo guardar el paquete: {err}")
+        return Outcome.invalid(f"No se pudo guardar el paquete: {esc(str(err))}")
     ctx.deps.variables.activate_package(name)
     return Outcome.go("home", f"✅ Paquete {slug} creado y activado.")
 

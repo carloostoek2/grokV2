@@ -320,6 +320,28 @@ async def test_package_activate_from_view():
     assert "activado: otro" in ans["text"]
 
 
+async def test_package_save_error_escapes_html():
+    class _FailingPackageRepo(FakeVariablesRepo):
+        def save_package(self, name, payload):
+            return False, "El campo '<b>x</b>' & 'y' no es válido."
+
+    repo = _FailingPackageRepo(
+        lists={"poses": ["de pie"], "angles": ["frontal"], "actions": ["sonriendo"]},
+        packages={},
+        active_package=None,
+    )
+    dp, deps, mid = await _open(make_deps(variables=repo))
+    await _press(dp, deps, mid, "📦 Paquetes")
+    await _press(dp, deps, mid, "➕ Crear paquete")
+    await _say(dp, "Mi Pack")
+    await _say(
+        dp,
+        '{"lists": {"poses": ["p1"]}, "template": "t {pose}"}',
+    )
+
+    assert "&lt;b&gt;x&lt;/b&gt;' &amp; 'y'" in _sends(deps)[-1]
+
+
 async def test_listas_tree_walk_all_buttons_resolve_and_fit():
     from grokbot.telegram.handlers import familias_cmd  # noqa: F401
     from grokbot.telegram.handlers.listas_menu import LISTAS_MENU

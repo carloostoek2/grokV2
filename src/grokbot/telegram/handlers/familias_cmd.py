@@ -257,7 +257,7 @@ def _save_family_json(ctx: MenuContext, family_id: str, text: str, *, activate: 
         return Outcome.invalid("El JSON debe ser un objeto.")
     ok, err = ctx.deps.manage_lists.save_family(family_id, payload)
     if not ok:
-        return Outcome.invalid(f"No se pudo guardar la familia: {err}")
+        return Outcome.invalid(f"No se pudo guardar la familia: {esc(str(err))}")
     if activate:
         ctx.deps.manage_lists.activate_family(family_id)
     family = ctx.deps.manage_lists.get_family(family_id)
