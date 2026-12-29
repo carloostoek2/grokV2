@@ -209,6 +209,15 @@ imágenes y abriría un job condenado (parity grok). Tests:
 `tests/unit/telegram/handlers/test_generation.py`
 (`test_album_comfyui_edits_sequentially`, `test_album_comfyui_video_flow_silent`).
 
+### Teclados transaccionales sobre `menu.buttons` y `ActionRouter` (2026-12-29)
+
+Fase 4 del sistema de menús: todos los builders restantes de `keyboards.py`
+(confirmar prompt, face swap, cancelar job, regenerar, cadena ComfyUI `pipe:*` y
+refine) delegan en `telegram/menu/buttons.py`, manteniendo una única fuente de labels y
+`callback_data`. `handlers/jobs.py` (`cancel_job`, `refine_noop`, `refine`) despacha
+sus callbacks con `ActionRouter`, con garantía de respuesta única. Sin cambios visibles
+para el usuario.
+
 ### Menú `/listas` jerárquico (2026-12-29)
 
 `/listas` (junto con familias y paquetes) migra al framework `telegram/menu/` y retira
