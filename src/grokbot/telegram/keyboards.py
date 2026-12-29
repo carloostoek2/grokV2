@@ -1,15 +1,15 @@
-"""Builders puros de teclados inline (item 5).
+"""Builders de teclados transaccionales sobre :mod:`grokbot.telegram.menu.buttons`.
 
-Devuelven :class:`InlineKeyboardMarkup` con los callback_data de grok
-(bot.py 429-452/685-713, config_flow.py 66-219/241-303, variables_flow.py
-190-251/680-727). No tienen estado ni I/O: reciben la config actual como
-argumento y producen el markup. Los handlers eligen qué builder llamar según la
-pantalla; los tests fijan los callback_data exactos.
+Los paneles navegables (``/config`` y ``/listas``) viven en sus propios módulos
+sobre :class:`~grokbot.telegram.menu.Menu`. Aquí solo quedan las fachadas para
+mensajes de acción (confirmar prompt, face swap, cancelar job, regenerar,
+cadena ComfyUI y refine), todas delegando en ``menu.buttons`` para mantener
+una única fuente de labels y ``callback_data``.
 """
 
 from __future__ import annotations
 
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup
 
 from grokbot.domain.user_config import (
     PIPE_DETAIL,
@@ -18,43 +18,27 @@ from grokbot.domain.user_config import (
     VALID_COMFYUI_MODELS,
     comfy_chain_stages,
 )
+from grokbot.telegram.menu import buttons as B
 
-# ---------------------------------------------------------------------------
-# Generación (confirm / cancel / regen / refine) — bot.py 429-452 / 685-713
-# ---------------------------------------------------------------------------
 
 def confirmation_keyboard() -> InlineKeyboardMarkup:
     """Keyboard de confirmación de prompt (confirm:yes/no)."""
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Confirmar", callback_data="confirm:yes"),
-         InlineKeyboardButton(text="Cancelar", callback_data="confirm:no")],
-    ])
+    return B.keyboard(B.prompt_confirm())
 
 
 def faceswap_confirmation_keyboard() -> InlineKeyboardMarkup:
     """Confirmación de face swap (dedicada; no colisiona con confirm:yes/no)."""
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Confirmar", callback_data="faceswap:confirm:yes"),
-         InlineKeyboardButton(text="Cancelar", callback_data="faceswap:confirm:no")],
-    ])
+    return B.keyboard(B.faceswap_confirm())
 
 
 def cancel_job_keyboard(job_id: str | None = None) -> InlineKeyboardMarkup:
     """Keyboard de cancelación con ``cancel_job:<job_id>`` (o ``cancel_job``)."""
-    data = f"cancel_job:{job_id}" if job_id else "cancel_job"
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="Cancelar", callback_data=data)],
-        ]
-    )
+    return B.keyboard(B.cancel_job(job_id))
 
 
 def image_regenerate_keyboard(*, show_cancel: bool = False) -> InlineKeyboardMarkup:
     """Keyboard bajo imágenes generadas (Regenerar [+ Cancelar])."""
-    row = [InlineKeyboardButton(text="Regenerar", callback_data="regen")]
-    if show_cancel:
-        row.append(InlineKeyboardButton(text="Cancelar", callback_data="cancel_job"))
-    return InlineKeyboardMarkup(inline_keyboard=[row])
+    return B.keyboard(B.regen(show_cancel=show_cancel))
 
 
 _PIPE_LABELS = {
@@ -96,9 +80,7 @@ def comfy_result_keyboard(flow_id: str | None) -> InlineKeyboardMarkup:
     Non-Comfy and unknown ids get Regenerar only. Chain callbacks are
     ``pipe:edit|detail|retake`` and never appear for Grok/xAI results.
     """
-    rows: list[list[InlineKeyboardButton]] = [
-        [InlineKeyboardButton(text="Regenerar", callback_data="regen")],
-    ]
+    chain_row = None
     if flow_id and flow_id in VALID_COMFYUI_MODELS:
         flags = embed_flow_flags(flow_id)
         if flags is None:
@@ -108,8 +90,8 @@ def comfy_result_keyboard(flow_id: str | None) -> InlineKeyboardMarkup:
         from grokbot.providers.comfyui.workflows.resolver import active_flow_ids
 
         allowed = active_flow_ids()
-        buttons = [
-            InlineKeyboardButton(text=_PIPE_LABELS[stage], callback_data=f"pipe:{stage}")
+        stages = [
+            (stage, _PIPE_LABELS[stage])
             for stage, dest in comfy_chain_stages(
                 flow_id,
                 supports_source=supports,
@@ -118,27 +100,16 @@ def comfy_result_keyboard(flow_id: str | None) -> InlineKeyboardMarkup:
             )
             if allowed is None or dest in allowed
         ]
-        if buttons:
-            rows.append(buttons)
-    return InlineKeyboardMarkup(inline_keyboard=rows)
+        if stages:
+            chain_row = B.chain(stages)
+    return B.keyboard(B.regen(), chain_row)
 
 
 def refine_confirm_keyboard(token: str) -> InlineKeyboardMarkup:
     """Keyboard de confirmación de refine (refine:<token>:yes|no)."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text="✨ Refinar", callback_data=f"refine:{token}:yes"),
-                InlineKeyboardButton(text="⏭ Continuar", callback_data=f"refine:{token}:no"),
-            ],
-        ]
-    )
+    return B.keyboard(B.refine(token))
 
 
 def refining_keyboard() -> InlineKeyboardMarkup:
     """Placeholder mientras refina (el choice no se puede re-tap)."""
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="Refinando…", callback_data="refine_noop")],
-        ]
-    )
+    return B.keyboard(B.refining())
