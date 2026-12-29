@@ -67,6 +67,19 @@ async def test_routing_comfyui_flow_tab_and_video_picker():
     assert deps.sessions.get_config(USER_ID).video.duration == 10
 
 
+async def test_routing_listas_add_item_and_plain_prompt_unaffected():
+    deps = make_deps()
+    dp, deps = make_dispatcher(deps)
+    await dp.feed_update(_BOT, message_update(text_message("/listas")))
+    mid = deps.gateway.calls_by_method("send_message")[-1]["sent"].message_id
+    await dp.feed_update(_BOT, callback_update(callback_query("var:lists:~open", message_id=mid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("var:list:~open:poses", message_id=mid)))
+    await dp.feed_update(_BOT, callback_update(callback_query("var:list_add:~open", message_id=mid)))
+    await dp.feed_update(_BOT, message_update(text_message("saltando feliz", message_id=9)))
+    assert "saltando feliz" in deps.manage_lists.get_list("poses")
+    assert deps.menus.awaiting_input(USER_ID) is None
+
+
 async def test_routing_confirm_no_cancels():
     deps = make_deps()
     deps.pending.set(USER_ID, "un prompt de ejemplo")

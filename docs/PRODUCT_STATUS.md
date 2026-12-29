@@ -209,6 +209,26 @@ imágenes y abriría un job condenado (parity grok). Tests:
 `tests/unit/telegram/handlers/test_generation.py`
 (`test_album_comfyui_edits_sequentially`, `test_album_comfyui_video_flow_silent`).
 
+### Menú `/listas` jerárquico (2026-12-29)
+
+`/listas` (junto con familias y paquetes) migra al framework `telegram/menu/` y retira
+por completo el FSM de aiogram (`VarStates`, `VAR_TEXT_ENTRY_STATES` y `fsm_states.py`
+eliminados; todos los paneles usan `MenuSessions`):
+
+- **Inicio**: resumen (listas, familia activa, paquete activo, plantilla) con cuatro
+  accesos: **📋 Listas**, **👪 Familias**, **📦 Paquetes** y **✏️ Plantilla**.
+- **Listas**: selector de listas, vista de ítems, añadir (texto), editar y eliminar con
+  pickers paginados (**sin el corte en 90 ítems**) y confirmación antes de borrar.
+- **Familias**: lista, detalle (activar/desactivar, reemplazar JSON en un paso,
+  eliminar con confirmación) y creación en dos pasos pegando JSON.
+- **Paquetes**: lista, vista (ítems por campo, exportar JSON, activar, eliminar con
+  confirmación) y creación en dos pasos pegando JSON.
+- **Entradas de texto / foto+caption**: `generation.py` consulta
+  `deps.menus.awaiting_input(uid)` para no encolar generaciones mientras cualquier menú
+  espera entrada (incluye plantilla de `/listas` y búsqueda de LoRA en `/config`).
+- Los paneles viejos abiertos antes del cambio quedan inertes con el aviso de pantalla no
+  activa.
+
 ### Menú `/config` jerárquico (2026-12-29)
 
 `/config` (y `/model`) migra al framework `telegram/menu/` y deja de usar el FSM
