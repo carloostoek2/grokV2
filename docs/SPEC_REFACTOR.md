@@ -225,6 +225,35 @@ class Settings(BaseSettings):
 
 Se carga una sola vez en `main.py`, se valida con Pydantic (falla rápido si falta algo requerido), y se inyecta a providers/repos — reemplaza las ~10 lecturas dispersas de `os.environ` en `bot.py`.
 
+### 5.8 Menús (`telegram/menu/`)
+
+Framework de presentación para paneles navegables y botones de acción. Vive entero en la
+capa `telegram/` y respeta su regla: todo el outbound sale por `ChatUI`/`TelegramGateway`.
+
+- **`Menu(ns, title, entry, guards)`**: un árbol declarativo de pantallas con un solo
+  namespace de callback (`<ns>:<pantalla>:<acción>[:<arg>]`) y **un** handler de callback
+  (más uno de texto si hay pantallas de entrada). `@menu.screen(id, parent, title, param,
+  when)` devuelve un `View(text, keyboard)`; `@menu.action(screen, name, arg=OneOf|Int|
+  Str|Lookup)` devuelve un `Outcome` (`changed`, `refresh`, `noop`, `invalid`, `go`,
+  `back`, `confirm`, `close`); `@menu.on_text(screen)` convierte una pantalla en entrada
+  de texto (con `/cancelar`); `menu.picker(...)` genera una pantalla de selección que
+  guarda y regresa sola al padre.
+- **Jerarquía en el teclado** (`KeyboardBuilder`): `submenu` (entra a una hija, `▸`),
+  `choice` (✅), `toggle`, `tabs` (pestañas que filtran la pantalla), `section`
+  (desplegable en el sitio ▸/▾), `paginate` (« n/m) y `visible=` por botón. El router
+  pone el breadcrumb (`Título › Hija › Nieta`) y el pie ← Volver / ✖ Cerrar.
+- **Garantías del router**: guards (`private_only`, `admin_only`, `requires`); un click
+  en un panel viejo o ajeno nunca muta nada (sesión `(usuario, menú) → mensaje`);
+  argumentos validados antes de la acción; cada callback se contesta exactamente una vez;
+  ningún `callback_data` pasa de 64 bytes (`CallbackDataError` al construir el teclado);
+  args largos con `ShortIds`.
+- **Estado**: `MenuSessions` en `BotDeps` (efímero, en memoria; mismo ciclo de vida que
+  `MemoryStorage`). Sustituye al FSM de aiogram en los paneles a medida que se migran.
+- **Botones prefabricados** (`menu.buttons`) para mensajes que no son paneles: confirmar
+  prompt, face swap, cancelar job, regenerar, cadena ComfyUI (`pipe:*`), refine. Del
+  lado del handler, `ActionRouter(ns)` despacha `ns[:acción[:arg]]` con guards y una
+  única respuesta. Los textos de navegación y de los botones viven en `menu/labels.py`.
+
 ---
 
 ## 6. Requerimientos no funcionales
