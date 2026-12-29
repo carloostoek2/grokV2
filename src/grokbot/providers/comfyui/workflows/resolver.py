@@ -123,6 +123,9 @@ class Flow:
     lora_steps: tuple[tuple[str, int], ...] = ()
     # Origen del grafo: "remote" (Vast) o "embed" (templates/ del repo).
     origin: str = "embed"
+    # Pestaña del menú /config (``generate`` | ``edit`` | ``video``). ``None`` =
+    # se deriva de ``media_type``/``requires_source`` (ver ``flow_menu_group``).
+    menu_group: str | None = None
 
 
 @dataclass
@@ -330,6 +333,9 @@ def _flow_from_raw(raw: dict, file_name: str, *, origin: str) -> Flow:
             for name, steps in (meta.get("lora_steps") or {}).items()
         ),
         origin=origin,
+        menu_group=(
+            str(meta["menu_group"]) if meta.get("menu_group") in MENU_GROUPS else None
+        ),
     )
 
 
@@ -399,6 +405,28 @@ def supports_prompt_expander(flow_id: str) -> bool:
         flow.id == flow_id and flow.prompt_expander_node is not None
         for flow in flows()
     )
+
+
+MENU_GROUPS = ("generate", "edit", "video")
+
+
+def flow_menu_group(flow_id: str) -> str:
+    """Pestaña del menú para ``flow_id``: ``_meta.menu_group`` o derivada.
+
+    Video → ``video``; plantilla que exige foto → ``edit``; el resto →
+    ``generate``. Usa solo los flujos embebidos del perfil activo (cacheados), así
+    que pintar el menú nunca abre SSH. Un id desconocido cae en ``generate``.
+    """
+    flow = next((f for f in flows() if f.id == flow_id), None)
+    if flow is None:
+        return "generate"
+    if flow.menu_group in MENU_GROUPS:
+        return flow.menu_group
+    if flow.media_type is MediaType.VIDEO:
+        return "video"
+    if flow.requires_source:
+        return "edit"
+    return "generate"
 
 
 def _get_embed_flow(flow_id: str) -> Flow | None:

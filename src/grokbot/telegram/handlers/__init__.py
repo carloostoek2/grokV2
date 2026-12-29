@@ -17,7 +17,6 @@ from aiogram import Dispatcher
 from grokbot.telegram.deps import BotDeps
 from grokbot.telegram.handlers import (
     config_cmd,
-    config_lora,
     faceswap,
     familias_cmd,
     generation,
@@ -36,10 +35,9 @@ def register_all(dp: Dispatcher, deps: BotDeps) -> None:
     """Registrar todos los handlers con sus filtros y el deps inyectado."""
     # Orden: comandos de panel/estado primero (no dejan que el texto los capture).
     start.register_start(dp, deps)
+    # Menú /config (framework telegram/menu): comandos + callbacks ``cfg:*`` y
+    # entradas de texto (semilla, búsqueda de LoRA) antes del texto genérico.
     config_cmd.register_config(dp, deps)
-    # LoRAs extra del flujo: mismo FSM de /config, inmediatamente después para
-    # que la búsqueda por texto no la capture el handler genérico de generación.
-    config_lora.register_config_lora(dp, deps)
     listas_cmd.register_listas(dp, deps)
     familias_cmd.register_familias(dp, deps)
     variables_cmd.register_variables(dp, deps)
