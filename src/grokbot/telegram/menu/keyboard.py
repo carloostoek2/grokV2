@@ -200,7 +200,10 @@ class KeyboardBuilder:
         if not visible:
             return False
         state = self.view.get(f"sec.{name}")
-        is_open = default_open if state is None else state == "1"
+        if state is None:
+            state = "1" if default_open else "0"
+            self.view[f"sec.{name}"] = state
+        is_open = state == "1"
         suffix = L.SECTION_OPEN if is_open else L.SECTION_CLOSED
         self.row(self._reserved(f"{label}{suffix}", SECTION, name))
         return is_open

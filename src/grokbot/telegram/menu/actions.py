@@ -129,8 +129,8 @@ class ActionRouter:
                 await ctx.answer(result[0], alert=bool(result[1]))
             else:
                 await ctx.answer(result)
-        except Exception:
-            logger.exception("action router %s failed", self.ns)
+        except Exception as exc:
+            logger.error("action router %s failed (%s)", self.ns, type(exc).__name__)
             await ctx.answer(L.ERROR, alert=True)
             raise
         finally:

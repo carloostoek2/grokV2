@@ -154,7 +154,10 @@ class Int(ArgSpec):
         self.max = max
 
     def parse(self, ctx: "MenuContext", raw: str | None) -> int:
-        if raw is None or not raw.isascii() or not raw.lstrip("-").isdecimal():
+        if raw is None or not raw.isascii():
+            raise InvalidArg
+        digits = raw[1:] if raw.startswith("-") else raw
+        if not digits or not digits.isdecimal():
             raise InvalidArg
         value = int(raw)
         if (self.min is not None and value < self.min) or (self.max is not None and value > self.max):

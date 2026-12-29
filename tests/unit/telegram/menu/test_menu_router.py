@@ -7,6 +7,8 @@ callback answer. 0 network / 0 ``unittest.mock``: FakeTelegramGateway only.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 from aiogram import Bot
 
@@ -85,6 +87,7 @@ def build_toy_menu(store: dict) -> Menu:
     @m.screen("settings", parent="home", title="Ajustes")
     async def settings(ctx):
         kb = ctx.keyboard()
+        kb.section("basic", "Básico", default_open=True)
         if kb.section("adv", "Avanzado"):
             kb.button("Reiniciar", "reset")
         kb.button("Nivel 5", "level", 5)
@@ -266,6 +269,9 @@ async def test_invalid_argument_alerts_without_mutation():
     await tap_text(dp, deps, session, "Ajustes")
     answer = await tap(dp, deps, "tm:settings:level:99", message_id=session.message_id)
     assert (answer["text"], answer["show_alert"]) == ("Opción inválida.", True)
+    answer = await tap(dp, deps, "tm:settings:level:--1", message_id=session.message_id)
+    assert (answer["text"], answer["show_alert"]) == ("Opción inválida.", True)
+    assert store["level"] is None
     answer = await tap(dp, deps, "tm:settings:level:5", message_id=session.message_id)
     assert answer["text"] == "Nivel 5" and store["level"] == 5
     answer = await tap(dp, deps, "tm:settings:unknown", message_id=session.message_id)
@@ -331,6 +337,19 @@ async def test_section_and_confirmation_overlay():
     await tap_text(dp, deps, session, "Reiniciar")
     answer = await tap_text(dp, deps, session, "✔ Sí")
     assert store["size"] == 1 and answer["text"] == "Reiniciado."
+
+
+async def test_default_open_section_closes_on_first_click():
+    store, menu, deps, dp, session = await setup()
+    await tap_text(dp, deps, session, "Ajustes")
+    texts = [b.text for r in last_panel(deps)["reply_markup"].inline_keyboard for b in r]
+    assert "Básico ▾" in texts
+    await tap_text(dp, deps, session, "Básico")
+    texts = [b.text for r in last_panel(deps)["reply_markup"].inline_keyboard for b in r]
+    assert "Básico ▸" in texts
+    await tap_text(dp, deps, session, "Básico")
+    texts = [b.text for r in last_panel(deps)["reply_markup"].inline_keyboard for b in r]
+    assert "Básico ▾" in texts
 
 
 async def test_text_input_flow_and_cancel():
@@ -403,13 +422,15 @@ async def test_guards_on_open_and_callback():
     assert deps.gateway.calls_by_method("send_message")[-1]["text"] == "Sin permiso."
 
 
-async def test_action_error_still_answers():
+async def test_action_error_still_answers_without_leaking_details(caplog):
     store, menu, deps, dp, session = await setup()
     data = button_data(last_panel(deps), "Boom")
     cb = callback_query(data, message_id=session.message_id)
-    with pytest.raises(RuntimeError):
-        await menu.handle_callback(cb, deps)
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(RuntimeError):
+            await menu.handle_callback(cb, deps)
     assert answers(deps)[-1]["show_alert"] is True
+    assert "kaboom" not in caplog.text
 
 
 async def test_open_specific_screen_and_preview():
@@ -472,3 +493,18 @@ async def test_action_router_dispatch_and_single_answer():
     got = [(a["text"], a["show_alert"]) for a in answers(deps)]
     assert got == [(None, False), ("Cancelado.", False), ("Parado.", False), ("Solo privado.", True)]
     assert not router.matches("jobs:x")
+
+
+async def test_action_router_error_logs_only_type(caplog):
+    router = ActionRouter("boom")
+
+    @router.on(None)
+    async def fail(ctx, arg):
+        raise RuntimeError("secret-token")
+
+    deps = make_deps()
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(RuntimeError):
+            await router.handle(callback_query("boom"), deps)
+    assert answers(deps)[-1]["show_alert"] is True
+    assert "secret-token" not in caplog.text

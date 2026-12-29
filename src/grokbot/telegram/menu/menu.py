@@ -478,8 +478,8 @@ class Menu:
             outcome = await self._dispatch(ref, session, deps, callback)
             text, alert = await self._apply(outcome, session, deps)
             await answer(text, alert)
-        except Exception:
-            logger.exception("menu %s callback failed", self.ns)
+        except Exception as exc:
+            logger.error("menu %s callback failed (%s)", self.ns, type(exc).__name__)
             await answer(L.ERROR, True)
             raise
         finally:
