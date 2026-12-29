@@ -147,7 +147,7 @@ src/grokbot/
 │   ├── chat_ui.py keyboards.py formatters.py sender.py stream_presenter.py
 │   ├── menu/                #   Framework de menús: Menu/Screen/View/Outcome, KeyboardBuilder,
 │   │                        #   MenuSessions, botones prefabricados + ActionRouter
-│   ├── fsm_states.py        #   ConfigStates / VarStates (legado; se retira al migrar al framework)
+│   ├── fsm_states.py        #   VarStates (legado; se retira al migrar /listas al framework)
 │   └── middlewares.py       #   PrivateChatOnly + Allowlist
 └── shared/                  # Helpers stdlib-only (logging, errores user-safe del entrypoint)
 
@@ -197,9 +197,10 @@ nuevas.
 
 **Estado efímero en stores de `BotDeps`, no en el FSM.** Los paneles guardan su estado
 en `MenuSessions` (`(usuario, menú) → mensaje, pantalla, params, entrada pendiente`).
-El FSM de aiogram (`ConfigStates`/`VarStates`, con `MemoryStorage`) es **legado**: solo
-sigue en `/config` y `/listas` hasta que se migren al framework, y no se le agregan
-estados nuevos. Las confirmaciones y demás estado efímero viven en stores de `BotDeps`
+El FSM de aiogram (`VarStates`, con `MemoryStorage`) es **legado**: solo sigue en
+`/listas` hasta que se migre al framework, y no se le agregan estados nuevos. `/config`
+ya usa `MenuSessions`. Las confirmaciones y demás estado efímero viven en stores de
+`BotDeps`
 (`PendingPrompts`, `FaceswapPending`, `LongPromptStore`, `AlbumStore`,
 `integrate_ref_pending`, `MenuSessions`), atados a su `(chat_id, message_id)` y dueño,
 con esa semántica de ownership: un click de otro usuario no consume el pendiente ajeno.

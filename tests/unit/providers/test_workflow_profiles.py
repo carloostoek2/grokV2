@@ -314,17 +314,9 @@ def test_todo_flujo_de_un_perfil_tiene_plantilla(perfil_id):
 
 
 def _flujos_del_menu() -> list[str]:
-    from grokbot.domain.user_config import ComfyUIConfig
-    from grokbot.telegram.keyboards import config_comfyui_keyboard
+    from grokbot.telegram.handlers.config_comfyui import menu_flows
 
-    prefijo = "cfg:comfyui:flow:"
-    teclado = config_comfyui_keyboard(ComfyUIConfig(model="grok_style"))
-    return [
-        boton.callback_data[len(prefijo):]
-        for fila in teclado.inline_keyboard
-        for boton in fila
-        if (boton.callback_data or "").startswith(prefijo)
-    ]
+    return list(menu_flows())
 
 
 @pytest.mark.parametrize(

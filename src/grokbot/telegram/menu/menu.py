@@ -633,9 +633,16 @@ class Menu:
     # Text routing
     # ------------------------------------------------------------------ #
     def wants_text(self, message: types.Message, deps: "BotDeps") -> bool:
-        """Filter: the sender has an input screen of this menu open in this chat."""
+        """Filter: the sender has an input screen of this menu open in this chat.
+
+        Bot commands other than ``/cancelar`` are never consumed as input, so a
+        pending prompt cannot swallow ``/config``, ``/listas``, etc.
+        """
         user = message.from_user
         if user is None or (message.text is None and message.caption is None):
+            return False
+        raw = (message.text or message.caption or "").lstrip()
+        if raw.startswith("/") and len(raw) > 1 and raw[1].isalnum() and not self._is_cancel(raw):
             return False
         session = deps.menus.awaiting_input(user.id, self.ns)
         return session is not None and session.chat_id == message.chat.id

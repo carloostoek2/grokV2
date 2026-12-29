@@ -209,6 +209,28 @@ imágenes y abriría un job condenado (parity grok). Tests:
 `tests/unit/telegram/handlers/test_generation.py`
 (`test_album_comfyui_edits_sequentially`, `test_album_comfyui_video_flow_silent`).
 
+### Menú `/config` jerárquico (2026-12-29)
+
+`/config` (y `/model`) migra al framework `telegram/menu/` y deja de usar el FSM
+(`ConfigStates` retirado; el estado vive en `MenuSessions`). El panel se organiza como
+árbol con breadcrumb y pie automático (`← Volver` / `✖ Cerrar`):
+
+- **Inicio**: resumen del modelo activo con dos caminos: **⚙️ Ajustes de `<activo>`** y
+  **🔁 Cambiar modelo** (pestañas **🖼 Imagen · 🎬 Video · 🧰 Herramientas**).
+- **Grok Imagine / Nano Banana**: resumen + pickers de proveedor y calidad/variante que
+  regresan solos a su pantalla.
+- **Grok Imagine Video**: resumen + pickers de modelo, duración, aspecto, resolución,
+  modo (solo con Kie.ai) y proveedor.
+- **ComfyUI**: resumen (tarjeta, flujo, semilla, LoRAs extra, expansor) + tres
+  submenús: **🧩 Flujo** (pestañas **🖼 Generar · ✏️ Editar · 🎬 Video** agrupadas
+  desde `_meta`), **🎨 LoRAs** (stack extra, catálogo paginado, búsqueda con resultados
+  paginados, vaciar con confirmación) y **⚙️ Ajustes** (semilla con entrada de número fijo
+  por texto y toggle de expansor solo en flujos compatibles).
+- **Atajos**: `/imagine`, `/nano` y `/video` activan el modelo y abren directo sus
+  ajustes; `/semilla` sigue operando por comando.
+- Los paneles viejos abiertos antes del cambio quedan inertes con el aviso de pantalla no
+  activa.
+
 ### Integración ComfyUI por API HTTP/WS — slice 2026-09-05 (`aa65651`→`e5ead0e`)
 
 El provider ComfyUI dejó de ejecutar scripts en la GPU (`gen_comfy.py` vía SSH/scp) y

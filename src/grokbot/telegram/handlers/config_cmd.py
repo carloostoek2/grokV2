@@ -1,25 +1,29 @@
-"""Flujos de configuración `/config` (handlers, item 5) — FSM por pantalla.
+"""`/config` sobre el framework de menús: inicio, modelos, Grok/Nano/Video y simples.
 
-Parity grok ``config_flow.py``: FSM de modelo → proveedor (grok/grok_video) →
-variante/opciones, con ``ConfigResult`` de :class:`UpdateUserConfigUseCase`
-traduciendo cada tap (inválido / no-op "ya activo" / cambio). Guards:
+Árbol completo y reparto por módulos en :mod:`config_menu`. Aquí viven:
 
-* solo chat privado (``chat_is_private``, copy config_flow 22-50);
-* stale callback: ``config_message_id`` del FSM vs ``callback.message.message_id``
-  (R10; un botón de una pantalla vieja queda inerte).
+* ``home`` — resumen del modelo activo con dos caminos: **⚙️ Ajustes de
+  <activo>** (lo más frecuente, a un toque) y **🔁 Cambiar modelo**.
+* ``models`` — pestañas Imagen · Video · Herramientas; elegir activa el modelo
+  y abre sus ajustes.
+* ``grok`` / ``nano`` / ``video`` — resumen + un picker por opción (proveedor,
+  calidad/variante, modelo de video, duración, aspecto, resolución, modo Kie);
+  cada picker guarda y regresa solo a su pantalla.
+* ``simple`` — Seedream / Face Swap (sin opciones).
 
-``cmd_model``/``cmd_imaginess``/``cmd_video`` son accesos directos (el último
-activa el modelo antes de mostrar su pantalla). 0 ``message.answer``: todo
-outbound por :class:`ChatUI`/``answer_callback``.
+Atajos: ``/config`` y ``/model`` abren el inicio; ``/imagine``, ``/nano`` y
+``/video`` activan el modelo y abren directo sus ajustes; ``/semilla`` fija la
+semilla de ComfyUI por texto. Guards, panel viejo y respuesta del callback los
+resuelve el framework (``telegram/menu``).
 """
 
 from __future__ import annotations
 
+import html
 from functools import partial
 
 from aiogram import Dispatcher, types
 from aiogram.filters import Command
-from aiogram.fsm.context import FSMContext
 
 from grokbot.domain.catalog import (
     GROK_IMAGINE_VARIANTS,
@@ -45,66 +49,54 @@ from grokbot.telegram.formatters import (
     VIDEO_MODEL_LABELS,
     VIDEO_MODE_LABELS,
     comfyui_seed_label,
+    model_display,
     prov_label,
 )
-from grokbot.telegram.fsm_states import ConfigStates
-from grokbot.telegram.handlers._common import answer_callback
-from grokbot.telegram.keyboards import (
-    config_comfyui_keyboard,
-    config_model_keyboard,
-    config_provider_keyboard,
-    config_variant_keyboard,
-    config_video_keyboard,
-    simple_close_keyboard,
+from grokbot.telegram.handlers.config_menu import (
+    CONFIG_MENU,
+    DENY_PRIVATE_TEXT,
+    MODEL_GROUPS,
+    model_group,
+    model_name,
+    settings_screen_for,
 )
+from grokbot.telegram.menu import MenuContext, OneOf, Outcome, View
 
-_STALE_TEXT = "Esta pantalla ya no está activa. Usa /config para empezar de nuevo."
-_DESYNC_TEXT = "Sesión de configuración desactualizada. Usa /config para empezar de nuevo."
-_DENY_PRIVATE_TEXT = "La configuración solo está disponible en chats privados."
+GROK_PROVIDERS = ("kie", "xai", "replicate")
+NANO_PROVIDERS = ("kie", "replicate")
+SIMPLE_MODELS = ("seedream", "faceswap")
+
+
+def _esc(text: str) -> str:
+    return html.escape(str(text), quote=False)
 
 
 # --------------------------------------------------------------------------- #
-# Copy de pantallas (transcrito de config_flow.py 222-386)
+# Copy
 # --------------------------------------------------------------------------- #
-def _provider_screen_text(cfg, model_key: str) -> str:
-    if model_key == "nano_banana":
-        res = resolve_nano_banana_config(cfg.nano_banana_provider, cfg.nano_banana_variant)
-        model_label = "Nano Banana"
-    else:
-        res = resolve_grok_config(cfg.grok_imagine_provider, cfg.grok_imagine_variant)
-        model_label = "Grok Imagine" if model_key == "grok" else "Grok Imagine Video"
-    return (
-        f"Configuración de <b>{model_label}</b> — proveedor.\n\n"
-        f"Actual: <b>{prov_label(res['provider'])}</b>\n\n"
-        "Elige el proveedor de API. El cambio se guarda inmediatamente.\n\n"
-        "<i>Si el proveedor activo ya está seleccionado, tócalo de nuevo para continuar.</i>"
-    )
+def _grok(cfg) -> dict:
+    return resolve_grok_config(cfg.grok_imagine_provider, cfg.grok_imagine_variant)
 
 
-def _variant_screen_text(cfg, *, updated: bool = False, model_key: str = "grok") -> str:
-    if model_key == "nano_banana":
-        res = resolve_nano_banana_config(cfg.nano_banana_provider, cfg.nano_banana_variant)
-        spec = NANO_BANANA_VARIANTS[res["variant"]]
-        title = "Nano Banana"
-        choice = "variante"
-        prefix = (
-            "✅ Configuración de Nano Banana actualizada y guardada.\n\n" if updated else ""
+def _nano(cfg) -> dict:
+    return resolve_nano_banana_config(cfg.nano_banana_provider, cfg.nano_banana_variant)
+
+
+def model_label(cfg, key: str) -> str:
+    """Etiqueta de un modelo en el selector (Grok/Nano muestran proveedor • variante)."""
+    if key == "grok":
+        res = _grok(cfg)
+        return (
+            f"Grok Imagine ({prov_label(res['provider'])} • "
+            f"{GROK_IMAGINE_VARIANTS[res['variant']]['label']})"
         )
-    else:
-        res = resolve_grok_config(cfg.grok_imagine_provider, cfg.grok_imagine_variant)
-        spec = GROK_IMAGINE_VARIANTS[res["variant"]]
-        title = "Grok Imagine"
-        choice = "nivel de calidad"
-        prefix = (
-            "✅ Configuración de Grok Imagine actualizada y guardada.\n\n" if updated else ""
+    if key == "nano_banana":
+        res = _nano(cfg)
+        return (
+            f"Nano Banana ({prov_label(res['provider'])} • "
+            f"{NANO_BANANA_VARIANTS[res['variant']]['label']})"
         )
-    return (
-        f"{prefix}"
-        f"Configuración de <b>{title}</b> — {choice}.\n\n"
-        f"Actual: <b>{prov_label(res['provider'])} • {spec['label']}</b>\n"
-        f"<i>{spec['desc']}</i>\n\n"
-        f"Elige {choice}. El cambio se guarda inmediatamente."
-    )
+    return model_name(key)
 
 
 def _kie_map_duration(duration: int) -> int:
@@ -116,133 +108,79 @@ def _video_duration_display(configured: int, provider: str | None) -> str:
         effective = _kie_map_duration(configured)
         if effective != configured:
             return f"{configured}s → {effective}s (Kie.ai)"
-        return f"{configured}s"
     return f"{configured}s"
 
 
 def _video_summary(cfg) -> str:
     prov = video_provider_for_config(cfg)
-    model_label = VIDEO_MODEL_LABELS.get(cfg.video.model, cfg.video.model)
+    model_lbl = VIDEO_MODEL_LABELS.get(cfg.video.model, cfg.video.model)
     dur = _video_duration_display(cfg.video.duration, prov)
-    summary = f"<b>{model_label}</b> • {dur} • {cfg.video.aspect_ratio} • {cfg.video.resolution}"
+    summary = f"<b>{model_lbl}</b> • {dur} • {cfg.video.aspect_ratio} • {cfg.video.resolution}"
     if prov == "kie":
-        mode_label = VIDEO_MODE_LABELS.get(cfg.video.mode, cfg.video.mode)
-        summary += f" • {mode_label}"
+        summary += f" • {VIDEO_MODE_LABELS.get(cfg.video.mode, cfg.video.mode)}"
     return summary
 
 
-def _video_screen_text(cfg, *, updated: bool = False, aspect_reset_msg: str | None = None) -> str:
+def _video_toast(cfg) -> str:
     prov = video_provider_for_config(cfg)
-    summary = _video_summary(cfg)
-    prefix = "✅ Configuración de video actualizada y guardada.\n\n" if updated else ""
-    text = (
-        f"{prefix}"
-        "Configuración de <b>Grok Imagine Video</b> (persistente).\n\n"
-        f"Actual: {summary}\n\n"
-        "Elige modelo, duración, relación de aspecto y resolución. El cambio se guarda inmediatamente."
-    )
+    model_lbl = VIDEO_MODEL_LABELS.get(cfg.video.model, cfg.video.model)
+    dur = _video_duration_display(cfg.video.duration, prov)
+    text = f"Video: {model_lbl} • {dur} • {cfg.video.aspect_ratio} • {cfg.video.resolution}"
     if prov == "kie":
-        text += (
-            "\n\n<i>Kie.ai: duración mínima 6s (3/5s se ajustan a 6s). "
-            "Modelo 1.5 solo soporta imagen a video en Kie.ai. "
-            "Modo Spicy solo funciona al animar imágenes generadas por el bot (reply a imagen del bot).</i>"
-        )
-    if aspect_reset_msg:
-        text += f"\n\n<i>{aspect_reset_msg}</i>"
+        text += f" • {VIDEO_MODE_LABELS.get(cfg.video.mode, cfg.video.mode)}"
     return text
 
 
-_SEED_MAX = COMFYUI_SEED_LIMIT - 1
-_SEED_USAGE = (
-    "Usa /semilla aleatoria, /semilla lote o un entero entre "
-    f"0 y {_SEED_MAX}."
-)
-
-
-def _seed_label(cc) -> str:
-    return comfyui_seed_label(cc.seed_mode, cc.seed)
-
-
-async def cmd_seed(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    parts = (message.text or "").split()
-    uid = message.from_user.id
-    ui = ChatUI.for_message(deps.gateway, message)
-    if len(parts) == 1:
-        await ui.send_text(
-            f"Semilla ComfyUI (imágenes): "
-            f"{_seed_label(deps.sessions.get_config(uid).comfyui)}.\n"
-            "Usa /semilla aleatoria, /semilla lote o /semilla 123456."
-        )
-        return
-    value = parts[1].lower()
-    mode = {"aleatoria": "random", "lote": "batch"}.get(value)
-    seed = None
-    if (
-        mode is None
-        and value.isascii()
-        and value.isdecimal()
-        and len(value) <= len(str(_SEED_MAX))
-    ):
-        mode, seed = "fixed", int(value)
-    result = deps.update_config.set_comfyui_seed(uid, mode, seed) if len(parts) == 2 and mode else None
-    if result is None or not result.ok:
-        await ui.send_text(_SEED_USAGE)
-        return
-    if not result.changed:
-        await ui.send_text("Ya está activa esa semilla.")
-        return
-    await ui.send_text(
-        f"Semilla ComfyUI guardada: "
-        f"{_seed_label(deps.sessions.get_config(uid).comfyui)}. "
-        "Se aplicará a las próximas imágenes y lotes."
-    )
-
-
-def _comfyui_screen_text(cfg, *, updated: bool = False) -> str:
-    from grokbot.providers.comfyui.workflows.resolver import active_profile
-
-    from grokbot.providers.comfyui.workflows.resolver import supports_prompt_expander
-
-    cc = cfg.comfyui
-    header = "Configuración actualizada ✅\n" if updated else "Configuración de ComfyUI (GPU propia):\n"
-    flow_name = COMFYUI_FLOW_LABELS.get(cc.model, cc.model)
-    perfil = active_profile()
-    linea_perfil = f"<b>Tarjeta:</b> {perfil.label}\n" if perfil is not None else ""
-    extra_loras = len(cc.loras_for(cc.model))
-    linea_loras = f"<b>LoRAs extra:</b> {extra_loras}\n" if extra_loras else ""
-    linea_expansor = ""
-    nota_expansor = ""
-    if supports_prompt_expander(cc.model):
-        estado = "activado" if cc.prompt_expander else "desactivado"
-        linea_expansor = f"<b>Expansor de prompt:</b> {estado}\n"
-        nota_expansor = (
-            "\nEl expansor reescribe tu prompt con un modelo 9B (más lento y más "
-            "fiel); desactívalo para enviar tu texto tal cual."
-        )
+def _aspect_reset_text(aspect: str | None) -> str:
     return (
-        f"{header}"
-        f"{linea_perfil}"
-        f"<b>Flujo:</b> {flow_name}\n"
-        f"<b>Semilla (imágenes):</b> {_seed_label(cc)}\n"
-        f"{linea_loras}"
-        f"{linea_expansor}"
-        "Para fijar un número: /semilla 123456\n\n"
-        "Elige el flujo: cada uno trae su modelo y LoRA configurados en la GPU.\n"
-        "Con 🎨 LoRAs puedes apilar LoRAs extra sin modificar el flujo."
-        f"{nota_expansor}"
+        f" Relación de aspecto de video ajustada a {aspect} (compatible con Kie.ai)."
+        if aspect
+        else ""
     )
 
 
-def _simple_model_text(cfg) -> str:
+def _video_screen_text(cfg, *, updated: bool = False) -> str:
+    prefix = "✅ Configuración de video actualizada y guardada.\n\n" if updated else ""
+    text = (
+        f"{prefix}"
+        f"Actual: {_video_summary(cfg)}\n\n"
+        "Toca una opción para cambiarla. El cambio se guarda inmediatamente."
+    )
+    if video_provider_for_config(cfg) == "kie":
+        text += (
+            "\n\n<i>Kie.ai: duración mínima 6s (3/5s se ajustan a 6s). "
+            "Modelo 1.5 solo soporta imagen a video en Kie.ai. "
+            "Modo Spicy solo funciona al animar imágenes generadas por el bot "
+            "(reply a imagen del bot).</i>"
+        )
+    return text
+
+
+def _variant_text(title: str, res: dict, variants: dict, *, updated: bool) -> str:
+    spec = variants[res["variant"]]
+    prefix = f"✅ Configuración de {title} actualizada y guardada.\n\n" if updated else ""
+    return (
+        f"{prefix}"
+        f"Proveedor: <b>{prov_label(res['provider'])}</b>\n"
+        f"Variante: <b>{spec['label']}</b>\n"
+        f"<i>{spec['desc']}</i>\n\n"
+        "Toca una opción para cambiarla. El cambio se guarda inmediatamente."
+    )
+
+
+def _variants_list_text(variants: dict, current: str) -> str:
+    lines = []
+    for key, spec in variants.items():
+        mark = "✅ " if key == current else "• "
+        lines.append(f"{mark}<b>{spec['label']}</b> — <i>{spec['desc']}</i>")
+    return "\n".join(lines)
+
+
+def _simple_model_text(cfg, *, activated: bool) -> str:
     model = MODELS.get(cfg.model, MODELS["grok"])
-    lines = [
-        f"Modelo cambiado a <b>{model['name']}</b>.\n",
-        f"<i>{model['desc']}</i>\n",
-    ]
+    head = "Modelo cambiado a" if activated else "Modelo activo:"
+    lines = [f"{head} <b>{model['name']}</b>.\n", f"<i>{model['desc']}</i>\n"]
     if cfg.model == "faceswap":
-        # Parity config_flow.py:371-373 (R4 Item 2): flujo real anunciado.
         lines.append("Usa /cambiar_source para configurar tu cara fuente.\n")
         lines.append("Luego Envía fotos (incluso albumes) para hacer face swap.")
     elif cfg.model == "seedream":
@@ -252,622 +190,434 @@ def _simple_model_text(cfg) -> str:
 
 
 # --------------------------------------------------------------------------- #
-# Guards
+# Inicio y cambio de modelo
 # --------------------------------------------------------------------------- #
-def _is_private(message_or_cb) -> bool:
-    from grokbot.telegram.middlewares import chat_is_private
-
-    chat = message_or_cb.chat
-    return chat_is_private(chat)
-
-
-async def _reject_non_private_message(message: types.Message, deps: BotDeps) -> bool:
-    if _is_private(message):
-        return False
-    ui = ChatUI.for_message(deps.gateway, message)
-    await ui.send_text(_DENY_PRIVATE_TEXT)
-    return True
-
-
-async def _reject_non_private_callback(callback: types.CallbackQuery, deps: BotDeps) -> bool:
-    if callback.message is None or _is_private(callback.message):
-        return False
-    await answer_callback(deps.gateway, callback, _DENY_PRIVATE_TEXT, show_alert=True)
-    return True
+@CONFIG_MENU.screen("home")
+async def home_screen(ctx: MenuContext) -> View:
+    cfg = ctx.cfg
+    lines = [f"Modelo activo: <b>{_esc(model_display(cfg)['name'])}</b>"]
+    if cfg.model == "grok_video":
+        lines.append(f"Video: {_video_summary(cfg)}")
+    elif cfg.model == "comfyui":
+        flow = COMFYUI_FLOW_LABELS.get(cfg.comfyui.model, cfg.comfyui.model)
+        lines.append(f"Flujo: <b>{_esc(flow)}</b>")
+    lines.append("")
+    lines.append("Ajusta el modelo activo o cambia a otro. Los cambios se guardan al momento.")
+    kb = ctx.keyboard()
+    kb.submenu(f"⚙️ Ajustes de {model_name(cfg.model)}", to=settings_screen_for(cfg.model))
+    kb.submenu("🔁 Cambiar modelo", to="models")
+    return View("\n".join(lines), kb)
 
 
-async def _reject_stale_callback(
-    callback: types.CallbackQuery,
-    state: FSMContext,
-    deps: BotDeps,
-    *,
-    allowed_states: tuple,
-    required_config_models: tuple[str, ...] | None = None,
-) -> bool:
-    data = await state.get_data()
-    stored_id = data.get("config_message_id")
-    if stored_id is not None and callback.message is not None and callback.message.message_id != stored_id:
-        await answer_callback(deps.gateway, callback, _STALE_TEXT, show_alert=True)
-        return True
-    current = await state.get_state()
-    if current not in {st.state for st in allowed_states}:
-        await answer_callback(deps.gateway, callback, _STALE_TEXT, show_alert=True)
-        return True
-    if required_config_models is not None:
-        if data.get("config_model") not in required_config_models:
-            await answer_callback(deps.gateway, callback, _DESYNC_TEXT, show_alert=True)
-            return True
-    return False
+@CONFIG_MENU.screen("models", parent="home", title="Modelo")
+async def models_screen(ctx: MenuContext) -> View:
+    cfg = ctx.cfg
+    kb = ctx.keyboard()
+    tab = kb.tabs(
+        "group",
+        {group: label for group, (label, _) in MODEL_GROUPS.items()},
+        default=model_group(cfg.model),
+    )
+    kb.choice(
+        "pick",
+        MODEL_GROUPS[tab][1],
+        selected=cfg.model,
+        label=lambda key: model_label(cfg, key),
+    )
+    return View(
+        "Elige el modelo. Al tocarlo se activa y se abren sus ajustes.", kb
+    )
+
+
+@CONFIG_MENU.action("models", "pick", arg=OneOf(tuple(MODELS)))
+async def pick_model(ctx: MenuContext, key: str) -> Outcome:
+    same = ctx.cfg.model == key
+    if not same:
+        ctx.deps.update_config.set_model(ctx.uid, key)
+    text = "Ya estás usando ese modelo." if same else f"Modelo: {MODELS[key]['name']}"
+    return Outcome.go(settings_screen_for(key), text, flags={"activated": not same})
 
 
 # --------------------------------------------------------------------------- #
-# Showers (editan el mensaje del panel y guardan id en el FSM)
-#
-# El panel lo edita el BOT: en Telegram real un mensaje del bot lleva
-# ``from_user`` = el propio bot, NO el usuario que config. Por eso estas
-# funciones reciben el ``uid`` del usuario que está configurando (message/
-# callback ``from_user.id``) y NUNCA derivan la config de ``target.from_user``
-# (sería la config default del bot; hallazgo del smoke live 2026-09-04).
+# Grok Imagine
 # --------------------------------------------------------------------------- #
-async def _show_model_screen(target: types.Message, state: FSMContext, deps: BotDeps, *, uid: int) -> None:
-    await state.set_state(ConfigStates.select_model)
-    await state.update_data(config_model=None, config_message_id=target.message_id)
-    ui = ChatUI.for_message(deps.gateway, target)
-    await ui.edit_text(
-        target.message_id,
-        "Selecciona el modelo:",
-        reply_markup=config_model_keyboard(deps.sessions.get_config(uid)),
+@CONFIG_MENU.screen("grok", parent="home", title="Grok Imagine")
+async def grok_screen(ctx: MenuContext) -> View:
+    res = _grok(ctx.cfg)
+    kb = ctx.keyboard()
+    kb.submenu(f"🔌 Proveedor: {prov_label(res['provider'])}", to="grok_provider")
+    kb.submenu(
+        f"🎚 Calidad: {GROK_IMAGINE_VARIANTS[res['variant']]['label']}", to="grok_variant"
+    )
+    return View(
+        _variant_text("Grok Imagine", res, GROK_IMAGINE_VARIANTS, updated=ctx.flag("updated")),
+        kb,
     )
 
 
-async def _show_provider_screen(target: types.Message, state: FSMContext, deps: BotDeps, model_key: str, *, uid: int) -> None:
-    await state.set_state(ConfigStates.select_provider)
-    await state.update_data(config_model=model_key, config_message_id=target.message_id)
-    ui = ChatUI.for_message(deps.gateway, target)
-    cfg = deps.sessions.get_config(uid)
-    await ui.edit_text(
-        target.message_id,
-        _provider_screen_text(cfg, model_key),
-        reply_markup=config_provider_keyboard(cfg, model_key=model_key),
+def _grok_toast(ctx: MenuContext) -> str:
+    res = _grok(ctx.cfg)
+    return (
+        f"Grok Imagine: {prov_label(res['provider'])} • "
+        f"{GROK_IMAGINE_VARIANTS[res['variant']]['label']}"
     )
 
 
-async def _render_comfyui_panel(
-    ui: ChatUI,
-    message_id: int,
-    deps: BotDeps,
-    uid: int,
-    *,
-    updated: bool = False,
-) -> None:
-    """Pintar/refrescar la pantalla ComfyUI (flujos + acceso a LoRAs).
+def _set_grok_provider(model_key: str):
+    def setter(ctx: MenuContext, provider: str) -> Outcome:
+        result = ctx.deps.update_config.set_grok_imagine_provider(ctx.uid, provider)
+        if not result.ok:
+            return Outcome.invalid("Proveedor no disponible.")
+        ctx.deps.update_config.set_model(ctx.uid, model_key)
+        reset = _aspect_reset_text(result.aspect_reset_to)
+        return Outcome.back(f"Proveedor: {prov_label(provider)}.{reset}", updated=True)
 
-    Refresca la GPU antes de pintar: el perfil decide qué flujos existen en esta
-    tarjeta. Best-effort: si el box no responde, se conserva el último perfil.
-    """
-    provider = getattr(deps, "comfyui", None)
-    if provider is not None:
-        await provider.refresh_profile(force=True)
-    cfg = deps.sessions.get_config(uid)
-    await ui.edit_text(
-        message_id,
-        _comfyui_screen_text(cfg, updated=updated),
-        reply_markup=config_comfyui_keyboard(cfg.comfyui),
+    return setter
+
+
+CONFIG_MENU.picker(
+    "grok_provider",
+    parent="grok",
+    title="Proveedor",
+    options=GROK_PROVIDERS,
+    get=lambda ctx: _grok(ctx.cfg)["provider"],
+    set=_set_grok_provider("grok"),
+    label=prov_label,
+    text=lambda ctx: (
+        f"Actual: <b>{prov_label(_grok(ctx.cfg)['provider'])}</b>\n\n"
+        "Elige el proveedor de API de Grok Imagine."
+    ),
+    noop_text="Ya está activo ese proveedor.",
+)
+
+
+def _set_grok_variant(ctx: MenuContext, variant: str) -> Outcome:
+    ctx.deps.update_config.set_grok_imagine_variant(ctx.uid, variant)
+    ctx.deps.update_config.set_model(ctx.uid, "grok")
+    return Outcome.back(_grok_toast(ctx), updated=True)
+
+
+CONFIG_MENU.picker(
+    "grok_variant",
+    parent="grok",
+    title="Calidad",
+    options=tuple(GROK_IMAGINE_VARIANTS),
+    get=lambda ctx: _grok(ctx.cfg)["variant"],
+    set=_set_grok_variant,
+    label=lambda v: GROK_IMAGINE_VARIANTS[v]["label"],
+    text=lambda ctx: _variants_list_text(GROK_IMAGINE_VARIANTS, _grok(ctx.cfg)["variant"]),
+    noop_text="Ya está activa esa configuración.",
+)
+
+
+# --------------------------------------------------------------------------- #
+# Nano Banana
+# --------------------------------------------------------------------------- #
+@CONFIG_MENU.screen("nano", parent="home", title="Nano Banana")
+async def nano_screen(ctx: MenuContext) -> View:
+    res = _nano(ctx.cfg)
+    kb = ctx.keyboard()
+    kb.submenu(f"🔌 Proveedor: {prov_label(res['provider'])}", to="nano_provider")
+    kb.submenu(
+        f"🎚 Variante: {NANO_BANANA_VARIANTS[res['variant']]['label']}", to="nano_variant"
+    )
+    return View(
+        _variant_text("Nano Banana", res, NANO_BANANA_VARIANTS, updated=ctx.flag("updated")),
+        kb,
     )
 
 
-async def _show_configure_screen(
-    target: types.Message,
-    state: FSMContext,
-    deps: BotDeps,
-    model_key: str,
-    *,
-    uid: int,
-    updated: bool = False,
-    aspect_reset_msg: str | None = None,
-) -> None:
-    await state.set_state(ConfigStates.configure)
-    await state.update_data(config_model=model_key, config_message_id=target.message_id)
-    ui = ChatUI.for_message(deps.gateway, target)
-    cfg = deps.sessions.get_config(uid)
-
-    if model_key == "grok":
-        await ui.edit_text(
-            target.message_id,
-            _variant_screen_text(cfg, updated=updated, model_key="grok"),
-            reply_markup=config_variant_keyboard(cfg, model_key="grok"),
-        )
-        return
-    if model_key == "nano_banana":
-        await ui.edit_text(
-            target.message_id,
-            _variant_screen_text(cfg, updated=updated, model_key="nano_banana"),
-            reply_markup=config_variant_keyboard(cfg, model_key="nano_banana"),
-        )
-        return
-    if model_key == "grok_video":
-        await ui.edit_text(
-            target.message_id,
-            _video_screen_text(cfg, updated=updated, aspect_reset_msg=aspect_reset_msg),
-            reply_markup=config_video_keyboard(cfg.video, is_kie=video_provider_for_config(cfg) == "kie"),
-        )
-        return
-    if model_key == "comfyui":
-        await _render_comfyui_panel(ui, target.message_id, deps, uid, updated=updated)
-        return
-    await ui.edit_text(
-        target.message_id,
-        _simple_model_text(cfg),
-        reply_markup=simple_close_keyboard(),
+def _nano_toast(ctx: MenuContext) -> str:
+    res = _nano(ctx.cfg)
+    return (
+        f"Nano Banana: {prov_label(res['provider'])} • "
+        f"{NANO_BANANA_VARIANTS[res['variant']]['label']}"
     )
+
+
+def _set_nano_provider(ctx: MenuContext, provider: str) -> Outcome:
+    result = ctx.deps.update_config.set_nano_banana_provider(ctx.uid, provider)
+    if not result.ok:
+        return Outcome.invalid("Proveedor no disponible.")
+    ctx.deps.update_config.set_model(ctx.uid, "nano_banana")
+    return Outcome.back(f"Proveedor: {prov_label(provider)}", updated=True)
+
+
+def _set_nano_variant(ctx: MenuContext, variant: str) -> Outcome:
+    ctx.deps.update_config.set_nano_banana_variant(ctx.uid, variant)
+    ctx.deps.update_config.set_model(ctx.uid, "nano_banana")
+    return Outcome.back(_nano_toast(ctx), updated=True)
+
+
+CONFIG_MENU.picker(
+    "nano_provider",
+    parent="nano",
+    title="Proveedor",
+    options=NANO_PROVIDERS,
+    get=lambda ctx: _nano(ctx.cfg)["provider"],
+    set=_set_nano_provider,
+    label=prov_label,
+    text=lambda ctx: (
+        f"Actual: <b>{prov_label(_nano(ctx.cfg)['provider'])}</b>\n\n"
+        "Elige el proveedor de API de Nano Banana."
+    ),
+    noop_text="Ya está activo ese proveedor.",
+)
+
+CONFIG_MENU.picker(
+    "nano_variant",
+    parent="nano",
+    title="Variante",
+    options=tuple(NANO_BANANA_VARIANTS),
+    get=lambda ctx: _nano(ctx.cfg)["variant"],
+    set=_set_nano_variant,
+    label=lambda v: NANO_BANANA_VARIANTS[v]["label"],
+    text=lambda ctx: _variants_list_text(NANO_BANANA_VARIANTS, _nano(ctx.cfg)["variant"]),
+    noop_text="Ya está activa esa configuración.",
+)
+
+
+# --------------------------------------------------------------------------- #
+# Grok Imagine Video
+# --------------------------------------------------------------------------- #
+def _is_kie(ctx: MenuContext) -> bool:
+    return video_provider_for_config(ctx.cfg) == "kie"
+
+
+@CONFIG_MENU.screen("video", parent="home", title="Grok Video")
+async def video_screen(ctx: MenuContext) -> View:
+    cfg = ctx.cfg
+    v = cfg.video
+    kb = ctx.keyboard()
+    kb.row(
+        kb.nav_btn(f"🎞 Modelo: {VIDEO_MODEL_LABELS.get(v.model, v.model)}", "video_model"),
+        kb.nav_btn(f"⏱ Duración: {v.duration}s", "video_duration"),
+    )
+    kb.row(
+        kb.nav_btn(f"📐 Aspecto: {v.aspect_ratio}", "video_aspect"),
+        kb.nav_btn(f"🖥 Resolución: {v.resolution}", "video_resolution"),
+    )
+    kb.submenu(
+        f"🎭 Modo: {VIDEO_MODE_LABELS.get(v.mode, v.mode)}", to="video_mode", visible=_is_kie(ctx)
+    )
+    kb.submenu(f"🔌 Proveedor: {prov_label(_grok(cfg)['provider'])}", to="video_provider")
+    return View(_video_screen_text(cfg, updated=ctx.flag("updated")), kb)
+
+
+def _video_setter(field: str):
+    def setter(ctx: MenuContext, value) -> Outcome:
+        result = ctx.deps.update_config.set_video(ctx.uid, **{field: value})
+        if not result.ok:
+            return Outcome.invalid("Opción no disponible.")
+        reset = _aspect_reset_text(result.aspect_reset_to)
+        toast = _video_toast(ctx.cfg)
+        return Outcome.back(f"{toast}.{reset}" if reset else toast, updated=True)
+
+    return setter
+
+
+def _video_aspects(ctx: MenuContext) -> tuple[str, ...]:
+    if _is_kie(ctx):
+        return tuple(kie_video_aspect_ratios(ctx.cfg.video.model))
+    return VALID_VIDEO_ASPECT_RATIOS
+
+
+CONFIG_MENU.picker(
+    "video_model",
+    parent="video",
+    title="Modelo",
+    options=VALID_VIDEO_MODELS,
+    get=lambda ctx: ctx.cfg.video.model,
+    set=_video_setter("model"),
+    label=lambda v: VIDEO_MODEL_LABELS.get(v, v),
+    noop_text="Ya está activo ese modelo.",
+)
+CONFIG_MENU.picker(
+    "video_duration",
+    parent="video",
+    title="Duración",
+    options=VALID_VIDEO_DURATIONS,
+    get=lambda ctx: ctx.cfg.video.duration,
+    set=_video_setter("duration"),
+    label="{}s",
+    per_row=4,
+    noop_text="Ya está activa esa duración.",
+)
+CONFIG_MENU.picker(
+    "video_aspect",
+    parent="video",
+    title="Aspecto",
+    options=_video_aspects,
+    get=lambda ctx: ctx.cfg.video.aspect_ratio,
+    set=_video_setter("aspect_ratio"),
+    per_row=4,
+    noop_text="Ya está activa esa relación de aspecto.",
+)
+CONFIG_MENU.picker(
+    "video_resolution",
+    parent="video",
+    title="Resolución",
+    options=VALID_VIDEO_RESOLUTIONS,
+    get=lambda ctx: ctx.cfg.video.resolution,
+    set=_video_setter("resolution"),
+    per_row=2,
+    noop_text="Ya está activa esa resolución.",
+)
+CONFIG_MENU.picker(
+    "video_mode",
+    parent="video",
+    title="Modo",
+    options=VALID_VIDEO_MODES,
+    get=lambda ctx: ctx.cfg.video.mode,
+    set=_video_setter("mode"),
+    label=lambda v: VIDEO_MODE_LABELS.get(v, v),
+    per_row=3,
+    noop_text="Ya está activo ese modo.",
+    when=_is_kie,
+)
+CONFIG_MENU.picker(
+    "video_provider",
+    parent="video",
+    title="Proveedor",
+    options=GROK_PROVIDERS,
+    get=lambda ctx: _grok(ctx.cfg)["provider"],
+    set=_set_grok_provider("grok_video"),
+    label=prov_label,
+    text=lambda ctx: (
+        f"Actual: <b>{prov_label(_grok(ctx.cfg)['provider'])}</b>\n\n"
+        "El proveedor es compartido con Grok Imagine (imagen)."
+    ),
+    noop_text="Ya está activo ese proveedor.",
+)
+
+
+# --------------------------------------------------------------------------- #
+# Modelos sin opciones (Seedream / Face Swap)
+# --------------------------------------------------------------------------- #
+@CONFIG_MENU.screen(
+    "simple",
+    parent="home",
+    title=lambda ctx: model_name(ctx.cfg.model),
+    when=lambda ctx: ctx.cfg.model in SIMPLE_MODELS,
+)
+async def simple_screen(ctx: MenuContext) -> View:
+    return View(_simple_model_text(ctx.cfg, activated=ctx.flag("activated")))
 
 
 # --------------------------------------------------------------------------- #
 # Comandos
 # --------------------------------------------------------------------------- #
-async def cmd_config(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
+_SEED_MAX = COMFYUI_SEED_LIMIT - 1
+SEED_USAGE = f"Usa /semilla aleatoria, /semilla lote o un entero entre 0 y {_SEED_MAX}."
+
+
+def parse_fixed_seed(value: str) -> int | None:
+    """Entero de semilla fija válido (0…límite) o None."""
+    value = value.strip()
+    if value.isascii() and value.isdecimal() and len(value) <= len(str(_SEED_MAX)):
+        seed = int(value)
+        if seed <= _SEED_MAX:
+            return seed
+    return None
+
+
+async def _reject_non_private_message(message: types.Message, deps: BotDeps) -> bool:
+    from grokbot.telegram.middlewares import chat_is_private
+
+    if chat_is_private(message.chat):
+        return False
+    await ChatUI.for_message(deps.gateway, message).send_text(DENY_PRIVATE_TEXT)
+    return True
+
+
+async def cmd_seed(message: types.Message, deps: BotDeps) -> None:
     if await _reject_non_private_message(message, deps):
         return
-    await state.set_state(ConfigStates.select_model)
-    await state.update_data(config_model=None)
-    ui = ChatUI.for_message(deps.gateway, message)
-    sent = await ui.send_text(
-        "Selecciona el modelo:",
-        reply_markup=config_model_keyboard(deps.sessions.get_config(message.from_user.id)),
-    )
-    await state.update_data(config_message_id=sent.message_id)
-
-
-async def cmd_model(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    await cmd_config(message, state, deps)
-
-
-async def cmd_imaginess(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    """/imagine e /imaginess: activa Grok Imagine y muestra variante/proveedor."""
-    if await _reject_non_private_message(message, deps):
-        return
+    parts = (message.text or "").split()
     uid = message.from_user.id
-    deps.update_config.set_model(uid, "grok")
-    cfg = deps.sessions.get_config(uid)
     ui = ChatUI.for_message(deps.gateway, message)
-    await state.update_data(config_model="grok")
-    await state.set_state(ConfigStates.configure)
-    sent = await ui.send_text(
-        _variant_screen_text(cfg, model_key="grok"),
-        reply_markup=config_variant_keyboard(cfg, model_key="grok"),
+    cc = deps.sessions.get_config(uid).comfyui
+    if len(parts) == 1:
+        await ui.send_text(
+            f"Semilla ComfyUI (imágenes): {comfyui_seed_label(cc.seed_mode, cc.seed)}.\n"
+            "Usa /semilla aleatoria, /semilla lote o /semilla 123456."
+        )
+        return
+    value = parts[1].lower()
+    mode = {"aleatoria": "random", "lote": "batch"}.get(value)
+    seed = None
+    if mode is None:
+        seed = parse_fixed_seed(value)
+        mode = "fixed" if seed is not None else None
+    result = deps.update_config.set_comfyui_seed(uid, mode, seed) if len(parts) == 2 and mode else None
+    if result is None or not result.ok:
+        await ui.send_text(SEED_USAGE)
+        return
+    if not result.changed:
+        await ui.send_text("Ya está activa esa semilla.")
+        return
+    cc = deps.sessions.get_config(uid).comfyui
+    await ui.send_text(
+        f"Semilla ComfyUI guardada: {comfyui_seed_label(cc.seed_mode, cc.seed)}. "
+        "Se aplicará a las próximas imágenes y lotes."
     )
-    await state.update_data(config_message_id=sent.message_id)
 
 
-async def cmd_nano(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    """/nano e /nanobanana: activa Nano Banana y muestra variante/proveedor."""
+async def cmd_config(message: types.Message, deps: BotDeps) -> None:
+    """/config y /model: abre el inicio del menú."""
+    await CONFIG_MENU.open_from(message, deps)
+
+
+async def _activate_and_open(message: types.Message, deps: BotDeps, model_key: str) -> None:
     if await _reject_non_private_message(message, deps):
         return
-    uid = message.from_user.id
-    deps.update_config.set_model(uid, "nano_banana")
-    cfg = deps.sessions.get_config(uid)
-    ui = ChatUI.for_message(deps.gateway, message)
-    await state.update_data(config_model="nano_banana")
-    await state.set_state(ConfigStates.configure)
-    sent = await ui.send_text(
-        _variant_screen_text(cfg, model_key="nano_banana"),
-        reply_markup=config_variant_keyboard(cfg, model_key="nano_banana"),
-    )
-    await state.update_data(config_message_id=sent.message_id)
+    deps.update_config.set_model(message.from_user.id, model_key)
+    await CONFIG_MENU.open_from(message, deps, screen=settings_screen_for(model_key))
 
 
-async def cmd_video(message: types.Message, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_message(message, deps):
-        return
-    uid = message.from_user.id
-    deps.update_config.set_model(uid, "grok_video")
-    cfg = deps.sessions.get_config(uid)
-    ui = ChatUI.for_message(deps.gateway, message)
-    await state.set_state(ConfigStates.configure)
-    await state.update_data(config_model="grok_video")
-    sent = await ui.send_text(
-        _video_screen_text(cfg),
-        reply_markup=config_video_keyboard(cfg.video, is_kie=video_provider_for_config(cfg) == "kie"),
-    )
-    await state.update_data(config_message_id=sent.message_id)
+async def cmd_imaginess(message: types.Message, deps: BotDeps) -> None:
+    """/imagine e /imaginess: activa Grok Imagine y abre sus ajustes."""
+    await _activate_and_open(message, deps, "grok")
 
 
-# --------------------------------------------------------------------------- #
-# Callbacks
-# --------------------------------------------------------------------------- #
-async def handle_cfg_model(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(ConfigStates.select_model,)):
-        return
-    model_key = callback.data.split(":", 2)[2]
-    if model_key not in MODELS:
-        await answer_callback(deps.gateway, callback, "Modelo no disponible.", show_alert=True)
-        return
-    uid = callback.from_user.id
-    cfg = deps.sessions.get_config(uid)
-    same_model = cfg.model == model_key
-    if not same_model:
-        deps.update_config.set_model(uid, model_key)
-    if model_key in ("grok", "grok_video", "nano_banana"):
-        await _show_provider_screen(callback.message, state, deps, model_key, uid=uid)
-        await answer_callback(deps.gateway, callback, f"Modelo: {MODELS[model_key]['name']}")
-        return
-    await _show_configure_screen(callback.message, state, deps, model_key, uid=uid)
-    if same_model:
-        await answer_callback(deps.gateway, callback, "Ya estás usando ese modelo.")
-        return
-    await answer_callback(deps.gateway, callback, f"Modelo: {MODELS[model_key]['name']}")
+async def cmd_nano(message: types.Message, deps: BotDeps) -> None:
+    """/nano e /nanobanana: activa Nano Banana y abre sus ajustes."""
+    await _activate_and_open(message, deps, "nano_banana")
 
 
-async def handle_cfg_provider(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.select_provider,),
-        required_config_models=("grok", "grok_video", "nano_banana"),
-    ):
-        return
-    prov = callback.data.split(":", 2)[2]
-    data = await state.get_data()
-    model_key = data.get("config_model")
-    uid = callback.from_user.id
-    cfg = deps.sessions.get_config(uid)
-
-    if model_key == "nano_banana":
-        if prov not in ("kie", "replicate"):
-            await answer_callback(deps.gateway, callback, "Proveedor no disponible.", show_alert=True)
-            return
-        prior = resolve_nano_banana_config(
-            cfg.nano_banana_provider, cfg.nano_banana_variant
-        )["provider"]
-        if prov == prior:
-            await _show_configure_screen(callback.message, state, deps, model_key, uid=uid)
-            await answer_callback(deps.gateway, callback, "Ya está activo ese proveedor.")
-            return
-        deps.update_config.set_nano_banana_provider(uid, prov)
-        deps.update_config.set_model(uid, "nano_banana")
-        await _show_configure_screen(callback.message, state, deps, model_key, uid=uid)
-        new_cfg = deps.sessions.get_config(uid)
-        resolved = resolve_nano_banana_config(
-            new_cfg.nano_banana_provider, new_cfg.nano_banana_variant
-        )
-        await answer_callback(deps.gateway, callback, f"Proveedor: {prov_label(resolved['provider'])}")
-        return
-
-    if prov not in ("xai", "replicate", "kie"):
-        await answer_callback(deps.gateway, callback, "Proveedor no disponible.", show_alert=True)
-        return
-    prior = resolve_grok_config(cfg.grok_imagine_provider, cfg.grok_imagine_variant)["provider"]
-    if prov == prior:
-        await _show_configure_screen(callback.message, state, deps, model_key, uid=uid)
-        await answer_callback(deps.gateway, callback, "Ya está activo ese proveedor.")
-        return
-    result = deps.update_config.set_grok_imagine_provider(uid, prov)
-    aspect_reset_msg = None
-    if result.ok and result.aspect_reset_to:
-        aspect_reset_msg = (
-            f"Relación de aspecto de video ajustada a {result.aspect_reset_to} (compatible con Kie.ai)."
-        )
-    if model_key == "grok":
-        deps.update_config.set_model(uid, "grok")
-    else:
-        deps.update_config.set_model(uid, "grok_video")
-    await _show_configure_screen(
-        callback.message, state, deps, model_key, uid=uid, aspect_reset_msg=aspect_reset_msg,
-    )
-    new_cfg = deps.sessions.get_config(uid)
-    resolved = resolve_grok_config(new_cfg.grok_imagine_provider, new_cfg.grok_imagine_variant)
-    await answer_callback(deps.gateway, callback, f"Proveedor: {prov_label(resolved['provider'])}")
-
-
-async def handle_cfg_variant(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.configure,),
-        required_config_models=("grok", "nano_banana"),
-    ):
-        return
-    var = callback.data.split(":", 2)[2]
-    data = await state.get_data()
-    model_key = data.get("config_model", "grok")
-    uid = callback.from_user.id
-    cfg = deps.sessions.get_config(uid)
-
-    if model_key == "nano_banana":
-        if var not in NANO_BANANA_VARIANTS:
-            await answer_callback(deps.gateway, callback, "Opción inválida.", show_alert=True)
-            return
-        prior = resolve_nano_banana_config(
-            cfg.nano_banana_provider, cfg.nano_banana_variant
-        )["variant"]
-        if var == prior:
-            await answer_callback(deps.gateway, callback, "Ya está activa esa configuración.")
-            return
-        deps.update_config.set_nano_banana_variant(uid, var)
-        deps.update_config.set_model(uid, "nano_banana")
-        await _show_configure_screen(
-            callback.message, state, deps, "nano_banana", uid=uid, updated=True
-        )
-        new_cfg = deps.sessions.get_config(uid)
-        resolved = resolve_nano_banana_config(
-            new_cfg.nano_banana_provider, new_cfg.nano_banana_variant
-        )
-        await answer_callback(
-            deps.gateway,
-            callback,
-            f"Nano Banana: {prov_label(resolved['provider'])} • "
-            f"{NANO_BANANA_VARIANTS[resolved['variant']]['label']}",
-        )
-        return
-
-    if var not in GROK_IMAGINE_VARIANTS:
-        await answer_callback(deps.gateway, callback, "Opción inválida.", show_alert=True)
-        return
-    prior = resolve_grok_config(cfg.grok_imagine_provider, cfg.grok_imagine_variant)["variant"]
-    if var == prior:
-        await answer_callback(deps.gateway, callback, "Ya está activa esa configuración.")
-        return
-    deps.update_config.set_grok_imagine_variant(uid, var)
-    deps.update_config.set_model(uid, "grok")
-    await _show_configure_screen(callback.message, state, deps, "grok", uid=uid, updated=True)
-    new_cfg = deps.sessions.get_config(uid)
-    resolved = resolve_grok_config(new_cfg.grok_imagine_provider, new_cfg.grok_imagine_variant)
-    await answer_callback(
-        deps.gateway, callback,
-        f"Grok Imagine: {prov_label(resolved['provider'])} • {GROK_IMAGINE_VARIANTS[resolved['variant']]['label']}",
-    )
-
-
-_VIDEO_NOOP_TEXT = {
-    "model": "Ya está activo ese modelo.",
-    "duration": "Ya está activa esa duración.",
-    "aspect": "Ya está activa esa relación de aspecto.",
-    "resolution": "Ya está activa esa resolución.",
-    "mode": "Ya está activo ese modo.",
-}
-
-
-async def handle_cfg_video(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.configure,),
-        required_config_models=("grok_video",),
-    ):
-        return
-    parts = callback.data.split(":")
-    if len(parts) < 4 or parts[0] != "cfg" or parts[1] != "video":
-        await answer_callback(deps.gateway, callback, "Opción inválida.", show_alert=True)
-        return
-    field = parts[2]
-    value = ":".join(parts[3:])
-    uid = callback.from_user.id
-    cfg = deps.sessions.get_config(uid)
-    prov = video_provider_for_config(cfg)
-    prior = cfg.video
-    gateway = deps.gateway
-
-    if field == "model":
-        if value not in VALID_VIDEO_MODELS:
-            await answer_callback(gateway, callback, "Modelo no disponible.", show_alert=True)
-            return
-        if value == prior.model:
-            await answer_callback(gateway, callback, "Ya está activo ese modelo.")
-            return
-        result = deps.update_config.set_video(uid, model=value)
-        aspect_reset_msg = (
-            f"Relación de aspecto ajustada a {result.aspect_reset_to} (compatible con Kie.ai)."
-            if result.ok and result.aspect_reset_to
-            else None
-        )
-    elif field == "duration":
-        try:
-            duration = int(value)
-        except ValueError:
-            await answer_callback(gateway, callback, "Duración inválida.", show_alert=True)
-            return
-        if duration not in VALID_VIDEO_DURATIONS:
-            await answer_callback(gateway, callback, "Duración no disponible.", show_alert=True)
-            return
-        if duration == prior.duration:
-            await answer_callback(gateway, callback, "Ya está activa esa duración.")
-            return
-        deps.update_config.set_video(uid, duration=duration)
-        aspect_reset_msg = None
-    elif field == "aspect":
-        allowed = (
-            kie_video_aspect_ratios(prior.model) if prov == "kie" else VALID_VIDEO_ASPECT_RATIOS
-        )
-        if value not in allowed:
-            await answer_callback(gateway, callback, "Relación de aspecto no disponible.", show_alert=True)
-            return
-        if value == prior.aspect_ratio:
-            await answer_callback(gateway, callback, "Ya está activa esa relación de aspecto.")
-            return
-        deps.update_config.set_video(uid, aspect_ratio=value)
-        aspect_reset_msg = None
-    elif field == "resolution":
-        if value not in VALID_VIDEO_RESOLUTIONS:
-            await answer_callback(gateway, callback, "Resolución no disponible.", show_alert=True)
-            return
-        if value == prior.resolution:
-            await answer_callback(gateway, callback, "Ya está activa esa resolución.")
-            return
-        deps.update_config.set_video(uid, resolution=value)
-        aspect_reset_msg = None
-    elif field == "mode":
-        if prov != "kie":
-            await answer_callback(gateway, callback, "Modo de video solo disponible con Kie.ai.", show_alert=True)
-            return
-        if value not in VALID_VIDEO_MODES:
-            await answer_callback(gateway, callback, "Modo no disponible.", show_alert=True)
-            return
-        if value == prior.mode:
-            await answer_callback(gateway, callback, "Ya está activo ese modo.")
-            return
-        deps.update_config.set_video(uid, mode=value)
-        aspect_reset_msg = None
-    else:
-        await answer_callback(gateway, callback, "Opción inválida.", show_alert=True)
-        return
-
-    await _show_configure_screen(
-        callback.message, state, deps, "grok_video", uid=uid, updated=True, aspect_reset_msg=aspect_reset_msg,
-    )
-    new_cfg = deps.sessions.get_config(uid)
-    dur_label = _video_duration_display(new_cfg.video.duration, video_provider_for_config(new_cfg))
-    model_label = VIDEO_MODEL_LABELS.get(new_cfg.video.model, new_cfg.video.model)
-    answer = f"Video: {model_label} • {dur_label} • {new_cfg.video.aspect_ratio} • {new_cfg.video.resolution}"
-    if video_provider_for_config(new_cfg) == "kie":
-        mode_label = VIDEO_MODE_LABELS.get(new_cfg.video.mode, new_cfg.video.mode)
-        answer += f" • {mode_label}"
-    await answer_callback(gateway, callback, answer)
-
-
-async def handle_cfg_comfyui(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.configure,),
-        required_config_models=("comfyui",),
-    ):
-        return
-    parts = callback.data.split(":")
-    if len(parts) == 3 and parts[2] == "expander":
-        uid = callback.from_user.id
-        cfg = deps.sessions.get_config(uid)
-        new_value = not cfg.comfyui.prompt_expander
-        result = deps.update_config.set_comfyui_prompt_expander(uid, new_value)
-        if not result.ok:
-            await answer_callback(
-                deps.gateway, callback, "No se pudo cambiar el expansor.", show_alert=True
-            )
-            return
-        await _show_configure_screen(
-            callback.message, state, deps, "comfyui",
-            uid=uid, updated=result.changed,
-        )
-        await answer_callback(
-            deps.gateway,
-            callback,
-            "Expansor de prompt activado."
-            if new_value
-            else "Expansor desactivado: se usará tu prompt tal cual.",
-        )
-        return
-    if len(parts) == 4 and parts[2] == "seed":
-        result = deps.update_config.set_comfyui_seed(callback.from_user.id, parts[3])
-        if not result.ok:
-            await answer_callback(deps.gateway, callback, "Opción inválida.", show_alert=True)
-            return
-        await _show_configure_screen(
-            callback.message, state, deps, "comfyui",
-            uid=callback.from_user.id, updated=result.changed,
-        )
-        answer = (
-            "Semilla guardada para las próximas imágenes y lotes."
-            if result.changed
-            else "Ya está activa esa semilla."
-        )
-        await answer_callback(deps.gateway, callback, answer)
-        return
-    if len(parts) != 4 or parts[2] != "flow":
-        await answer_callback(deps.gateway, callback, "Opción inválida.", show_alert=True)
-        return
-    flow_id = parts[3]
-    gateway = deps.gateway
-    uid = callback.from_user.id
-    cfg = deps.sessions.get_config(uid)
-    if flow_id == cfg.comfyui.model:
-        await answer_callback(gateway, callback, "Ya está activo ese flujo.")
-        return
-    result = deps.update_config.set_comfyui(uid, model=flow_id)
-    if not result.ok:
-        await answer_callback(gateway, callback, "Flujo no disponible.", show_alert=True)
-        return
-    deps.update_config.set_model(uid, "comfyui")
-    await _show_configure_screen(callback.message, state, deps, "comfyui", uid=uid, updated=True)
-    new_cfg = deps.sessions.get_config(uid)
-    label = COMFYUI_FLOW_LABELS.get(new_cfg.comfyui.model, new_cfg.comfyui.model)
-    await answer_callback(gateway, callback, f"ComfyUI flujo: {label}")
-
-
-async def handle_cfg_back_model(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.select_provider, ConfigStates.configure),
-    ):
-        return
-    uid = callback.from_user.id
-    await _show_model_screen(callback.message, state, deps, uid=uid)
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_cfg_back_provider(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(callback, state, deps, allowed_states=(ConfigStates.configure,)):
-        return
-    data = await state.get_data()
-    uid = callback.from_user.id
-    model_key = data.get("config_model")
-    if model_key not in ("grok", "grok_video", "nano_banana"):
-        model_key = deps.sessions.get_config(uid).model
-    if model_key not in ("grok", "grok_video", "nano_banana"):
-        await answer_callback(deps.gateway, callback, _DESYNC_TEXT, show_alert=True)
-        return
-    await _show_provider_screen(callback.message, state, deps, model_key, uid=uid)
-    await answer_callback(deps.gateway, callback)
-
-
-async def handle_cfg_close(callback: types.CallbackQuery, state: FSMContext, deps: BotDeps) -> None:
-    if await _reject_non_private_callback(callback, deps):
-        return
-    if await _reject_stale_callback(
-        callback, state, deps,
-        allowed_states=(ConfigStates.select_model, ConfigStates.select_provider, ConfigStates.configure),
-    ):
-        return
-    await state.clear()
-    ui = ChatUI.for_message(deps.gateway, callback.message)
-    await ui.edit_text(callback.message.message_id, "Configuración cerrada.", reply_markup=None)
-    await answer_callback(deps.gateway, callback)
+async def cmd_video(message: types.Message, deps: BotDeps) -> None:
+    """/video: activa Grok Imagine Video y abre sus ajustes."""
+    await _activate_and_open(message, deps, "grok_video")
 
 
 # --------------------------------------------------------------------------- #
 # Registro
 # --------------------------------------------------------------------------- #
 def register_config(dp: Dispatcher, deps: BotDeps) -> None:
+    """Comandos de /config + el menú ``cfg`` (callbacks y entradas de texto).
+
+    Importa ``config_comfyui`` y ``config_lora`` para que sus pantallas queden
+    declaradas antes de validar el árbol. Va antes de los flujos de texto
+    genérico: una entrada pendiente (semilla, búsqueda de LoRA) gana al prompt.
+    """
+    from grokbot.telegram.handlers import config_comfyui, config_lora  # noqa: F401
+
     dp.message.register(partial(cmd_seed, deps=deps), Command("semilla"))
     dp.message.register(partial(cmd_config, deps=deps), Command("config", "model"))
     dp.message.register(partial(cmd_imaginess, deps=deps), Command("imagine", "imaginess"))
     dp.message.register(partial(cmd_nano, deps=deps), Command("nano", "nanobanana"))
     dp.message.register(partial(cmd_video, deps=deps), Command("video"))
-    dp.callback_query.register(partial(handle_cfg_back_model, deps=deps), lambda c: c.data == "cfg:back:model")
-    dp.callback_query.register(partial(handle_cfg_back_provider, deps=deps), lambda c: c.data == "cfg:back:provider")
-    dp.callback_query.register(partial(handle_cfg_close, deps=deps), lambda c: c.data == "cfg:close")
-    dp.callback_query.register(partial(handle_cfg_model, deps=deps), lambda c: c.data and c.data.startswith("cfg:model:"))
-    dp.callback_query.register(partial(handle_cfg_provider, deps=deps), lambda c: c.data and c.data.startswith("cfg:provider:"))
-    dp.callback_query.register(partial(handle_cfg_comfyui, deps=deps), lambda c: c.data and c.data.startswith("cfg:comfyui:"))
-    dp.callback_query.register(partial(handle_cfg_variant, deps=deps), lambda c: c.data and c.data.startswith("cfg:variant:"))
-    dp.callback_query.register(partial(handle_cfg_video, deps=deps), lambda c: c.data and c.data.startswith("cfg:video:"))
+    CONFIG_MENU.register(dp, deps)
 
 
 __all__ = [
-    "register_config",
+    "SEED_USAGE",
     "cmd_config",
     "cmd_imaginess",
     "cmd_nano",
+    "cmd_seed",
     "cmd_video",
-    "_variant_screen_text",
-    "_video_screen_text",
-    "_comfyui_screen_text",
+    "model_label",
+    "parse_fixed_seed",
+    "register_config",
 ]
