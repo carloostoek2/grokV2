@@ -13,6 +13,7 @@ which maps them to a stable 8-char token that fits the budget.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 CALLBACK_DATA_MAX_BYTES = 64
@@ -99,14 +100,20 @@ def encode_action(ns: str, action: str | None = None, arg: object | None = None)
 
 
 def decode_action(data: str | None, ns: str) -> ActionRef | None:
-    """Decode ``ns[:action[:arg]]``; None for another namespace."""
+    """Decode ``ns[:action[:arg]]``; None for another namespace or malformed."""
     if not data:
         return None
     parts = data.split(SEP, 2)
     if parts[0] != ns:
         return None
-    action = parts[1] if len(parts) > 1 and parts[1] else None
-    arg = parts[2] if len(parts) > 2 else None
+    if len(parts) > 1:
+        if not parts[1]:
+            # "ns:" and "ns::arg" are malformed: reject empty action segments.
+            return None
+        action: str | None = parts[1]
+    else:
+        action = None
+    arg = parts[2] if len(parts) > 2 and parts[2] else None
     return ActionRef(ns=ns, action=action, arg=arg)
 
 
@@ -133,8 +140,16 @@ class ShortIds:
         self._by_token[tok] = value
         return tok
 
-    def remember(self, values) -> tuple[str, ...]:
-        return tuple(self.token(v) for v in values)
+    def remember(self, values: Iterable[str]) -> tuple[str, ...]:
+        """Replace the known values with the ones currently on screen."""
+        tokens: list[str] = []
+        by_token: dict[str, str] = {}
+        for value in values:
+            tok = short_id(value)
+            by_token[tok] = value
+            tokens.append(tok)
+        self._by_token = by_token
+        return tuple(tokens)
 
     def resolve(self, token: str | None) -> str | None:
         if token is None:

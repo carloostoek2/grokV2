@@ -214,7 +214,7 @@ class Menu:
         spec = OneOf(options)
 
         async def render(ctx: MenuContext) -> View:
-            current = get(ctx)
+            current = await _maybe_await(get(ctx))
             if callable(text):
                 body = text(ctx)
             elif text is not None:
@@ -226,7 +226,7 @@ class Menu:
             return View(body, kb)
 
         async def pick(ctx: MenuContext, value: Any) -> Outcome:
-            if value == get(ctx):
+            if value == await _maybe_await(get(ctx)):
                 return Outcome.noop(noop_text)
             result = await _maybe_await(set(ctx, value))
             if isinstance(result, Outcome):
@@ -244,11 +244,18 @@ class Menu:
         for screen_id, spec in self._pending_actions:
             if screen_id not in self.screens:
                 raise MenuDefinitionError(f"action {spec.name!r} on unknown screen {screen_id!r}")
-            self.screens[screen_id].actions[spec.name] = spec
+            actions = self.screens[screen_id].actions
+            if spec.name in actions:
+                raise MenuDefinitionError(
+                    f"duplicate action {spec.name!r} on screen {screen_id!r}"
+                )
+            actions[spec.name] = spec
         self._pending_actions.clear()
         for screen_id, fn in self._pending_text:
             if screen_id not in self.screens:
                 raise MenuDefinitionError(f"text handler on unknown screen {screen_id!r}")
+            if self.screens[screen_id].on_text is not None:
+                raise MenuDefinitionError(f"duplicate on_text on screen {screen_id!r}")
             self.screens[screen_id].on_text = fn
         self._pending_text.clear()
         if self.entry not in self.screens:
@@ -298,10 +305,13 @@ class Menu:
             return [[kb.back_btn(), kb.close_btn()]]
         return [[kb.close_btn()]]
 
-    def _header(self, ctx: MenuContext, screen_id: str, view_breadcrumb: bool, notice: str | None) -> str:
+    def _header(
+        self, ctx: MenuContext, screen_id: str, view_breadcrumb: bool, notice: str | None
+    ) -> str:
         parts = []
         if self.breadcrumb and view_breadcrumb:
-            parts.append(f"<b>{html.escape(self.breadcrumb_for(ctx, screen_id), quote=False)}</b>\n\n")
+            breadcrumb = html.escape(self.breadcrumb_for(ctx, screen_id), quote=False)
+            parts.append(f"<b>{breadcrumb}</b>\n\n")
         if notice:
             parts.append(f"<i>{html.escape(notice, quote=False)}</i>\n\n")
         return "".join(parts)
@@ -349,12 +359,15 @@ class Menu:
         text, markup = await self.build(
             deps, session, screen_id, flags=flags, notice=notice, overlay=overlay
         )
-        session.screen = screen_id
         screen = self.screens[screen_id]
-        session.awaiting = screen_id if (screen.on_text is not None and overlay is None) else None
+        awaiting = screen_id if (screen.on_text is not None and overlay is None) else None
+        # Mutate the session only after Telegram accepts the edit, so a failed
+        # edit leaves the panel and its state consistent.
         await ChatUI(deps.gateway, session.chat_id).edit_text(
             session.message_id, text, reply_markup=markup
         )
+        session.screen = screen_id
+        session.awaiting = awaiting
 
     async def preview(
         self,
@@ -390,7 +403,8 @@ class Menu:
     ) -> MenuSession | None:
         """Send (or take over ``edit_message_id``) a new panel for the user.
 
-        Returns None when a guard denies access (denial already sent).
+        Returns None when a guard denies access or the target screen is not
+        available (denial/invalid text already sent).
         """
         self.validate()
         ui = ChatUI(deps.gateway, chat.id)
@@ -403,6 +417,9 @@ class Menu:
             raise MenuDefinitionError(f"unknown screen {target!r}")
         session = MenuSession(self.ns, user_id, chat.id, edit_message_id or 0, target)
         session.params_for(target).update({k: str(v) for k, v in (params or {}).items()})
+        if not self._can_open(deps, session, target):
+            await ui.send_text(self.invalid_text)
+            return None
         text, markup = await self.build(deps, session, target, flags=flags)
         if edit_message_id is None:
             sent = await ui.send_text(text, reply_markup=markup)
@@ -467,14 +484,11 @@ class Menu:
             if denial:
                 await answer(denial, True)
                 return
-            session = deps.menus.get(uid, self.ns)
-            if (
-                session is None
-                or session.chat_id != message.chat.id
-                or session.message_id != message.message_id
-            ):
+            if not deps.menus.owns(uid, self.ns, message.chat.id, message.message_id):
                 await answer(self.stale_text, True)
                 return
+            session = deps.menus.get(uid, self.ns)
+            assert session is not None
             outcome = await self._dispatch(ref, session, deps, callback)
             text, alert = await self._apply(outcome, session, deps)
             await answer(text, alert)
@@ -508,7 +522,7 @@ class Menu:
 
         if ref.action == OPEN:
             params = {screen.param: ref.arg} if (screen.param and ref.arg is not None) else {}
-            return Outcome.go(screen.id, **params)
+            return Outcome.go(screen.id, params=params)
 
         # Everything else acts on the screen currently shown.
         if ref.screen != session.screen:
@@ -579,10 +593,10 @@ class Menu:
         if kind in ("noop", "invalid", "stale"):
             return outcome.text, outcome.alert
         if kind == "close":
-            deps.menus.close(session.user_id, self.ns)
             await ChatUI(deps.gateway, session.chat_id).edit_text(
                 session.message_id, outcome.text or self.close_text, reply_markup=None
             )
+            deps.menus.close(session.user_id, self.ns)
             return None, False
         if kind == "confirm":
             await self._render(
@@ -593,15 +607,23 @@ class Menu:
             target = session.screen
         elif kind == "go":
             target = outcome.screen or self.entry
-            if not self._can_open(deps, session, target):
+            if target not in self.screens:
                 return self.invalid_text, True
+            # Apply navigation params before evaluating ``when`` so the gate
+            # sees the target's actual params; roll back if the gate denies.
+            target_params = session.params_for(target)
+            backup = dict(target_params)
             if outcome.params:
-                session.params_for(target).update(
-                    {k: str(v) for k, v in outcome.params.items()}
-                )
+                target_params.update({k: str(v) for k, v in outcome.params.items()})
+            if not self._can_open(deps, session, target):
+                target_params.clear()
+                target_params.update(backup)
+                return self.invalid_text, True
         elif kind == "back":
             current = self.screens.get(session.screen)
             target = outcome.screen or (current.parent if current else None) or self.entry
+            if not self._can_open(deps, session, target):
+                return self.invalid_text, True
         else:  # pragma: no cover - defensive
             return self.invalid_text, True
         await self._render(deps, session, target, flags=flags, notice=notice)
@@ -632,22 +654,31 @@ class Menu:
         assert session is not None
         ui = ChatUI(deps.gateway, session.chat_id)
         text = (message.text or message.caption or "").strip()
-        if self._is_cancel(text):
-            await self._apply(Outcome.back(), session, deps, via_text=True)
+        try:
+            if self._is_cancel(text):
+                answer_text, _alert = await self._apply(
+                    Outcome.back(), session, deps, via_text=True
+                )
+            else:
+                denial = first_denial(self.guards, deps, session.user_id, message.chat)
+                if denial:
+                    await ui.send_text(denial)
+                    return True
+                screen = self.screens[session.awaiting]
+                ctx = MenuContext(self, deps, session, screen.id)
+                result = await _maybe_await(screen.on_text(ctx, text))
+                outcome = result if isinstance(result, Outcome) else Outcome.refresh()
+                if outcome.kind in ("noop", "invalid", "stale"):
+                    if outcome.text:
+                        await ui.send_text(outcome.text)
+                    return True
+                answer_text, _alert = await self._apply(outcome, session, deps, via_text=True)
+        except Exception as exc:
+            logger.error("menu %s text failed (%s)", self.ns, type(exc).__name__)
+            await ui.send_text(L.ERROR)
             return True
-        denial = first_denial(self.guards, deps, session.user_id, message.chat)
-        if denial:
-            await ui.send_text(denial)
-            return True
-        screen = self.screens[session.awaiting]
-        ctx = MenuContext(self, deps, session, screen.id)
-        result = await _maybe_await(screen.on_text(ctx, text))
-        outcome = result if isinstance(result, Outcome) else Outcome.refresh()
-        if outcome.kind in ("noop", "invalid", "stale"):
-            if outcome.text:
-                await ui.send_text(outcome.text)
-            return True
-        await self._apply(outcome, session, deps, via_text=True)
+        if answer_text:
+            await ui.send_text(answer_text)
         return True
 
     # ------------------------------------------------------------------ #

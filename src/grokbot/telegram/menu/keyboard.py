@@ -9,6 +9,7 @@ handling ``callback_data`` by hand. Every button is size-checked on creation.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -17,11 +18,14 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from grokbot.telegram.menu import labels as L
 from grokbot.telegram.menu.callbacks import (
+    CALLBACK_DATA_MAX_BYTES,
     GLOBAL_SCREEN,
     RESERVED_PREFIX,
     CallbackDataError,
     encode,
 )
+
+logger = logging.getLogger(__name__)
 
 # Reserved actions understood by the menu router.
 OPEN = "~open"
@@ -41,6 +45,14 @@ class Button:
     text: str
     callback_data: str | None = None
     url: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.callback_data is not None and (
+            len(self.callback_data.encode("utf-8")) > CALLBACK_DATA_MAX_BYTES
+        ):
+            raise CallbackDataError(
+                f"callback_data exceeds {CALLBACK_DATA_MAX_BYTES} bytes"
+            )
 
     def to_aiogram(self) -> InlineKeyboardButton:
         if self.url is not None:
@@ -81,7 +93,9 @@ class KeyboardBuilder:
             raise CallbackDataError("actions starting with '~' are reserved")
         return Button(text, encode(self.ns, self.screen, action, arg))
 
-    def nav_btn(self, text: str, to: str, arg: object | None = None, *, suffix: bool = True) -> Button:
+    def nav_btn(
+        self, text: str, to: str, arg: object | None = None, *, suffix: bool = True
+    ) -> Button:
         """Button that opens screen ``to`` (optionally with its param)."""
         label = f"{text}{L.SUBMENU_SUFFIX}" if suffix else text
         return Button(label, encode(self.ns, to, OPEN, arg))
@@ -89,7 +103,14 @@ class KeyboardBuilder:
     def url_btn(self, text: str, url: str) -> Button:
         return Button(text, url=url)
 
-    def _reserved(self, text: str, action: str, arg: object | None = None, *, screen: str | None = None) -> Button:
+    def _reserved(
+        self,
+        text: str,
+        action: str,
+        arg: object | None = None,
+        *,
+        screen: str | None = None,
+    ) -> Button:
         return Button(text, encode(self.ns, screen or self.screen, action, arg))
 
     def back_btn(self, text: str = L.BACK) -> Button:
@@ -229,7 +250,10 @@ class KeyboardBuilder:
         total = max(1, (len(items) + page_size - 1) // page_size)
         try:
             page = int(self.view.get(f"page.{name}", 0))
-        except ValueError:
+        except ValueError as exc:
+            logger.warning(
+                "invalid page state for %s (%s)", name, type(exc).__name__
+            )
             page = 0
         page = min(max(0, page), total - 1)
         self.view[f"page.{name}"] = str(page)
