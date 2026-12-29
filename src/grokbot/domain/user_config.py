@@ -52,17 +52,14 @@ COMFYUI_FLOWS = (
     # Edición general (General Edit V2): fondos, objetos, ropa; para poses e
     # identidad está Ágil Solo Edit.
     ("agil_general_edit", "Ágil Edit General"),
-    # Edición Qwen (Rapid-AIO NSFW v23) restituida el 2026-11-20: convive con
-    # la edición Krea (agil_solo_edit); ninguna sustituye a la otra.
-    ("agil_edit_nsfw", "Ágil Edit NSFW (Qwen)"),
     ("agil_solo", "Ágil solo"),
     ("agil_moody", "Ágil Moody"),
     # Edición sobre Moody: mismo grafo y LoRA que agil_solo_edit, solo cambia el
     # UNET (Moody v7). En t4 se sustituye por el GGUF Q4_0.
     ("agil_moody_edit", "Ágil Moody Edit"),
-    ("agil_solo_hq", "Ágil Solo (HQ A100)"),
-    ("agil_moody_hq", "Ágil Moody (HQ A100)"),
-    ("agil_edit_hq", "Ágil Edit (HQ A100)"),
+    # Retirados el 2026-12-29: los tres flujos HQ (agil_solo_hq, agil_moody_hq,
+    # agil_edit_hq) y agil_edit_nsfw (Qwen-Rapid-AIO). Sus templates viven en
+    # ``workflows/templates/_disabled/`` y sus pesos salieron de los perfiles.
     # Dirty* (dirty_realism/dirty_edit y sus variantes HQ) retirados
     # temporalmente el 2026-11-07: sus templates viven en
     # ``workflows/templates/_disabled/``. Reactivar = devolver las entradas a
@@ -94,8 +91,7 @@ DEFAULT_COMFYUI_MODEL = COMFYUI_FLOWS[0][0]
 VALID_COMFYUI_MODELS = tuple(_id for _id, _label in COMFYUI_FLOWS)
 COMFYUI_FLOW_LABELS = dict(COMFYUI_FLOWS)
 # Still valid saved configs (see VALID_COMFYUI_MODELS). Hidden from the
-# Telegram config keyboard by explicit list; the HQ block stays visible because
-# it is the active menu.
+# Telegram config keyboard by explicit list.
 COMFYUI_MENU_HIDDEN_FLOWS = frozenset({
     "donut_face",
     "wan_i2v",
@@ -121,8 +117,6 @@ FACE_DETAIL_FLOW_ID = "face_detail_impact"
 COMFYUI_EDIT_SIBLINGS = {
     "agil_solo": "agil_solo_edit",
     "agil_moody": "agil_moody_edit",
-    "agil_solo_hq": "agil_edit_hq",
-    "agil_moody_hq": "agil_edit_hq",
     "ohwx_krea2": "ohwx_edit",
 }
 
@@ -136,7 +130,6 @@ COMFYUI_TEXT_FALLBACKS = {
     # Igual que Ágil Solo Edit: sin foto, el hermano T2I de Moody. En t4 el
     # perfil declara ambos, así que el fallback resuelve.
     "agil_moody_edit": "agil_moody",
-    "agil_edit_hq": "agil_solo_hq",
     "ohwx_edit": "ohwx_krea2",
     # MiniMax H3 Image genera y edita: sin foto se usa el hermano T2I, así que
     # el flujo visible acepta texto o una imagen de referencia indistintamente.

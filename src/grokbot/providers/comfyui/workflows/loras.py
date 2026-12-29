@@ -8,8 +8,8 @@ byte a byte igual al original y un fallo aquí nunca modifica la plantilla
 (el provider trabaja siempre sobre la copia de :func:`resolver.render`).
 
 El ancla se descubre del propio grafo: se busca el nodo cuyo MODEL consume el
-sampler principal. Para desempatar entre varios samplers (p. ej. el de SeedVR2
-en los flujos HQ) se prioriza el que está aguas abajo del nodo positivo y el
+sampler principal. Para desempatar entre varios samplers (p. ej. una rama de
+upscale con SeedVR2) se prioriza el que está aguas abajo del nodo positivo y el
 que no cuelga de un UNET ``seedvr``. Un sampler puede consumir MÁS de un MODEL
 (``model`` + ``edit_model``): en ese caso el ancla es el ancestro común más
 cercano de ambas ramas, para que el stack no se aplique a medias. Si un grafo

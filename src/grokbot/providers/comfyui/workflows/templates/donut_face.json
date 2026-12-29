@@ -143,7 +143,7 @@
   },
   "430": {
     "inputs": {
-      "clip_name": "qwen3vl_4b_fp8_scaled.safetensors",
+      "clip_name": "qwen3vl_4b_bf16.safetensors",
       "type": "krea2",
       "device": "default"
     },
@@ -186,7 +186,7 @@
   },
   "780": {
     "inputs": {
-      "unet_name": "krea2_turbo_fp8_scaled.safetensors",
+      "unet_name": "krea2_turbo_bf16.safetensors",
       "weight_dtype": "default"
     },
     "class_type": "UNETLoader",

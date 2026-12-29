@@ -89,7 +89,7 @@ def test_t4_expone_qwen_edicion_y_generacion_en_fp8():
 
 def test_l4_usa_qwen_edit_bf16_y_krea_en_fp8():
     graphs = flow_graphs(PROFILES["l4"])
-    qwen = _unet_nodes(graphs["agil_edit_hq"])[0]
+    qwen = _unet_nodes(graphs["agil_edit_qwen"])[0]
     assert qwen["class_type"] == "UNETLoader"
     assert qwen["inputs"]["unet_name"] == "qwen_image_edit_2511_bf16.safetensors"
     krea = _unet_nodes(graphs["agil_solo_edit"])[0]
@@ -163,8 +163,8 @@ def test_resolver_filtra_y_adapta_por_perfil():
             flow.graph["2"]["inputs"]["unet_name"]
             == "krea2_turbo_fp8_scaled.safetensors"
         )
-        # Flujo de A100 que no cabe en la T4: no existe para el bot.
-        assert get_flow("agil_edit_hq") is None
+        # Flujo solo de A100: no existe para el bot en la T4.
+        assert get_flow("minimax_h3_i2v") is None
     finally:
         reset_workflow_source()
 
@@ -174,7 +174,7 @@ def test_resolver_sin_perfil_devuelve_todas_las_plantillas():
     try:
         ids = {flow.id for flow in flows()}
         assert "agil_solo_edit" in ids
-        assert "agil_edit_hq" in ids
+        assert "agil_edit_qwen" in ids
         assert get_flow("agil_solo_edit") is not None
     finally:
         reset_workflow_source()
@@ -223,7 +223,7 @@ async def test_refresh_profile_detecta_t4_y_no_abre_tunel():
         assert active_profile().id == "t4"
         # La detección consume el túnel ya activo, no lo abre.
         assert _FakeTransport.ensure_calls == 0
-        assert get_flow("agil_edit_hq") is None
+        assert get_flow("minimax_h3_i2v") is None
     finally:
         reset_workflow_source()
 
@@ -236,18 +236,7 @@ VRAM_L4 = 22.5
 VRAM_32 = 31.5
 
 
-def test_l4_condiciona_agil_edit_nsfw_por_vram():
-    l4 = PROFILES["l4"]
-    assert "agil_edit_nsfw" in l4.flows
-    assert l4.min_vram_gb == {"agil_edit_nsfw": 28.0}
-    assert "agil_edit_nsfw" not in l4.for_vram(VRAM_L4).flows
-    assert "agil_edit_nsfw" in l4.for_vram(VRAM_32).flows
-    # VRAM desconocida (perfil forzado o sin dato): nunca se ofrece.
-    assert "agil_edit_nsfw" not in l4.for_vram(None).flows
-    assert "agil_edit_nsfw" not in l4.for_vram(0.0).flows
-
-
-@pytest.mark.parametrize("perfil_id", ["a100", "t4"])
+@pytest.mark.parametrize("perfil_id", ["a100", "l4", "t4"])
 def test_perfiles_sin_requisitos_no_cambian_con_la_vram(perfil_id):
     perfil = PROFILES[perfil_id]
     assert perfil.for_vram(None) is perfil
@@ -271,52 +260,6 @@ def test_min_vram_gb_en_el_default_flow_falla(tmp_path):
     )
     with pytest.raises(ValueError, match="default_flow"):
         load_profiles(tmp_path)
-
-
-def test_resolver_oculta_agil_edit_nsfw_en_una_l4_de_24_gb():
-    reset_workflow_source()
-    try:
-        set_active_profile("l4", vram_gb=VRAM_L4)
-        assert get_flow("agil_edit_nsfw") is None
-        assert "agil_edit_nsfw" not in [f.id for f in flows()]
-        set_active_profile("l4", vram_gb=VRAM_32)
-        assert get_flow("agil_edit_nsfw") is not None
-        assert "agil_edit_nsfw" in [f.id for f in flows()]
-        # Perfil forzado sin detección (COMFYUI_PERFIL=l4): oculto.
-        set_active_profile("l4")
-        assert get_flow("agil_edit_nsfw") is None
-    finally:
-        reset_workflow_source()
-
-
-async def test_refresh_profile_reacciona_a_la_vram_dentro_de_l4():
-    from grokbot.providers.comfyui.provider import ComfyUIProvider
-
-    stats = {"devices": [{"name": "NVIDIA L4", "vram_total": int(VRAM_L4 * 1024**3)}]}
-    prov = ComfyUIProvider(
-        "box",
-        transport=_FakeTransport(),
-        workflow_source="embed",
-        weight_profile="auto",
-        client_factory=lambda _url: _StatsClient(stats),
-    )
-    reset_workflow_source()
-    try:
-        assert await prov.refresh_profile(force=True) is True
-        assert active_profile().id == "l4"
-        assert get_flow("agil_edit_nsfw") is None
-        # Mismo perfil, más VRAM (otra tarjeta de 20–39 GB): cambia el set.
-        stats["devices"][0] = {
-            "name": "NVIDIA RTX 5000 Ada Generation",
-            "vram_total": int(VRAM_32 * 1024**3),
-        }
-        assert await prov.refresh_profile(force=True) is True
-        assert active_profile().id == "l4"
-        assert get_flow("agil_edit_nsfw") is not None
-        # Sin cambios: no pide re-resolver.
-        assert await prov.refresh_profile(force=True) is False
-    finally:
-        reset_workflow_source()
 
 
 # --- Plantillas y conteo de flujos visibles ---------------------------------
@@ -387,11 +330,11 @@ def _flujos_del_menu() -> list[str]:
 @pytest.mark.parametrize(
     ("perfil_id", "vram", "visibles"),
     [
-        (None, None, 13),  # sin perfil: catálogo completo menos ocultos (incluye MiniMax H3)
-        ("a100", 80.0, 13),
-        ("l4", VRAM_L4, 11),  # L4 24 GB: sin agil_edit_nsfw; H3 video no está en l4
-        ("l4", None, 11),  # COMFYUI_PERFIL=l4 forzado: VRAM desconocida
-        ("l4", VRAM_32, 12),  # tarjeta l4 de 32 GB: con agil_edit_nsfw; sin H3 video
+        (None, None, 9),  # sin perfil: catálogo completo menos ocultos (incluye MiniMax H3)
+        ("a100", 80.0, 9),
+        ("l4", VRAM_L4, 8),  # H3 video no está en l4
+        ("l4", None, 8),  # COMFYUI_PERFIL=l4 forzado: VRAM desconocida
+        ("l4", VRAM_32, 8),  # tarjeta l4 de 32 GB: sin H3 video
         ("t4", 15.0, 7),
     ],
 )

@@ -23,7 +23,10 @@ from grokbot.providers.comfyui.workflows.resolver import TEMPLATES_DIR
 
 
 def _graph(file_name: str) -> dict:
-    raw = json.loads((TEMPLATES_DIR / file_name).read_text(encoding="utf-8"))
+    path = TEMPLATES_DIR / file_name
+    if not path.exists():
+        path = TEMPLATES_DIR / "_disabled" / file_name
+    raw = json.loads(path.read_text(encoding="utf-8"))
     meta = raw.pop("_meta", {})
     for node in raw.values():
         if isinstance(node, dict):
@@ -175,7 +178,7 @@ def test_extract_loaded_assets_for_plain_unet_without_loras():
 
     model_name, loras = extract_loaded_assets(graph)
 
-    assert model_name == "krea2_turbo_fp8_scaled.safetensors"
+    assert model_name == "krea2_turbo_bf16.safetensors"
     assert loras == []
 
 

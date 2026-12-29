@@ -6,23 +6,17 @@
   "agil_solo",
   "agil_solo_edit",
   "agil_general_edit",
-  "agil_edit_nsfw",
   "agil_moody",
   "agil_moody_edit",
-  "agil_solo_hq",
-  "agil_moody_hq",
-  "agil_edit_hq",
   "agil_edit_qwen",
   "minimax_h3_image",
   "minimax_h3_t2i",
   "qwen2512_t2i"
  ],
- "min_vram_gb": {
-  "agil_edit_nsfw": 28
- },
  "substitutions": {
-  "qwen_image_edit_2511_fp8mixed.safetensors": "qwen_image_edit_2511_bf16.safetensors",
-  "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors"
+  "Moody-Krea-Mix-v4.1G_00001__clean_nvfp4.safetensors": "Moody-Krea-Mix-v7_00002__clean_fp8.safetensors",
+  "krea2_turbo_bf16.safetensors": "krea2_turbo_fp8_scaled.safetensors",
+  "qwen3vl_4b_bf16.safetensors": "qwen3vl_4b_fp8_scaled.safetensors"
  },
  "weights": [
   {
@@ -50,12 +44,6 @@
    "min_size": 13000000000
   },
   {
-   "path": "loras/Krea2-realism-V2.safetensors",
-   "url": "https://huggingface.co/RudySen/Krea2-realism-V2/resolve/main/Krea2-realism-V2.safetensors",
-   "auth": "hf",
-   "min_size": 1400000000
-  },
-  {
    "path": "diffusion_models/qwen_image_edit_2511_bf16.safetensors",
    "url": "https://huggingface.co/Comfy-Org/Qwen-Image-Edit_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_edit_2511_bf16.safetensors",
    "auth": "none",
@@ -72,24 +60,6 @@
    "url": "https://huggingface.co/lightx2v/Qwen-Image-Edit-2511-Lightning/resolve/main/Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors",
    "auth": "none",
    "min_size": 700000000
-  },
-  {
-   "path": "checkpoints/Qwen-Rapid-AIO-NSFW-v23.safetensors",
-   "url": "https://huggingface.co/Phr00t/Qwen-Image-Edit-Rapid-AIO/resolve/main/v23/Qwen-Rapid-AIO-NSFW-v23.safetensors",
-   "auth": "none",
-   "min_size": 25000000000
-  },
-  {
-   "path": "diffusion_models/seedvr2_7b_int8_convrot.safetensors",
-   "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_7b_int8_convrot.safetensors",
-   "auth": "none",
-   "min_size": 8000000000
-  },
-  {
-   "path": "vae/seedvr2_ema_vae_fp16.safetensors",
-   "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
-   "auth": "none",
-   "min_size": 500000000
   },
   {
    "path": "loras/krea2_identity_edit_v2.safetensors",
@@ -202,10 +172,6 @@
   [
    "unet/qwen_image_edit_2511_bf16.safetensors",
    "../diffusion_models/qwen_image_edit_2511_bf16.safetensors"
-  ],
-  [
-   "unet/seedvr2_7b_int8_convrot.safetensors",
-   "../diffusion_models/seedvr2_7b_int8_convrot.safetensors"
   ],
   [
    "vae/qwen-image/qwen_image_vae.safetensors",

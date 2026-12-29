@@ -9,6 +9,12 @@
 > (todo el set Krea comparte `krea2_turbo_fp8_scaled` + `qwen3vl_4b_fp8_scaled`) y los
 > flujos Dirty\* están retirados. Ver `PRODUCT_STATUS.md` §2 y
 > [AUDITORIA_FLUJOS_5000ADA.md](./AUDITORIA_FLUJOS_5000ADA.md).
+>
+> **Nota 2026-12-29:** se retiran los flujos HQ (`agil_solo_hq`, `agil_moody_hq`,
+> `agil_edit_hq`) y `agil_edit_nsfw`, con sus pesos (`seedvr2_7b_int8_convrot`,
+> `seedvr2_ema_vae_fp16`, `Krea2-realism-V2`, `Qwen-Rapid-AIO-NSFW-v23`). Las plantillas
+> activas vuelven a usar nombres bf16 canónicos; las tablas de este inventario quedan
+> como registro histórico.
 
 ## 1. Conexión del bot (contrato)
 
