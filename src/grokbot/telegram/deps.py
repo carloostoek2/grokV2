@@ -32,6 +32,7 @@ from grokbot.repositories.base import (
     VariablesRepository,
 )
 from grokbot.telegram.lora_ids import lora_short_id
+from grokbot.telegram.menu.sessions import MenuSessions
 from grokbot.telegram.ports import MediaDownloader, TelegramGateway
 
 if TYPE_CHECKING:
@@ -328,6 +329,8 @@ class BotDeps:
     # /config lo consulta por el caso de uso, nunca por el provider directo.
     comfy_loras: ListComfyLorasUseCase | None = None
     lora_catalog: LoraCatalogStore = field(default_factory=LoraCatalogStore)
+    # Paneles del framework de menús: (usuario, menú) → mensaje/pantalla activos.
+    menus: MenuSessions = field(default_factory=MenuSessions)
     # Flag efímero awaiting-ref (A2): en memoria, NUNCA en cfg.state/sessions.json
     # (parity grok ``state["integrate_ref_awaiting"]``, se pierde al reiniciar).
     integrate_ref_pending: set[int] = field(default_factory=set)

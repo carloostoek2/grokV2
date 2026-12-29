@@ -145,7 +145,9 @@ src/grokbot/
 │   ├── ports.py             #   Seams TelegramGateway / MediaDownloader (Protocols)
 │   ├── adapters/aiogram_gateway.py
 │   ├── chat_ui.py keyboards.py formatters.py sender.py stream_presenter.py
-│   ├── fsm_states.py        #   ConfigStates / VarStates (único FSM real)
+│   ├── menu/                #   Framework de menús: Menu/Screen/View/Outcome, KeyboardBuilder,
+│   │                        #   MenuSessions, botones prefabricados + ActionRouter
+│   ├── fsm_states.py        #   ConfigStates / VarStates (legado; se retira al migrar al framework)
 │   └── middlewares.py       #   PrivateChatOnly + Allowlist
 └── shared/                  # Helpers stdlib-only (logging, errores user-safe del entrypoint)
 
@@ -181,11 +183,26 @@ texto/foto/video después, y los callbacks transaccionales al final. Registros t
 **Callback data con prefijos de namespace** para no colisionar: `cfg:*`, `var:*`,
 `confirm:yes/no`, `faceswap:confirm:*`, `regen:*`, `refine:*`, `cancel_job:*`.
 
-**FSM de aiogram SOLO para `/config` (`ConfigStates`) y `/listas` (`VarStates`)**, con
-`MemoryStorage`. Las confirmaciones y el estado efímero **NO usan FSM**: viven en stores
-de `BotDeps` (`PendingPrompts`, `FaceswapPending`, `LongPromptStore`, `AlbumStore`,
-`integrate_ref_pending`), atados a su `(chat_id, message_id)` y dueño, con esa
-semántica de ownership: un click de otro usuario no consume el pendiente ajeno.
+**Menús con el framework `telegram/menu/`** (contrato en `SPEC_REFACTOR.md` §5.8). Todo
+panel navegable nuevo, o que se toque a fondo, se declara como `Menu(ns, ...)`:
+`@menu.screen(id, parent=...)` → `View`, `@menu.action(screen, name, arg=...)` →
+`Outcome`, `menu.picker(...)` para selecciones simples, `@menu.on_text(screen)` para
+entrada de texto y `menu.register(dp, deps)` (antes que los handlers de texto genérico).
+La jerarquía se expresa con `submenu`/`tabs`/`section`/`paginate`/`visible=`, no apilando
+botones; breadcrumb y Volver/Cerrar los pone el router. Los botones de mensajes que no
+son panel salen de `menu.buttons` (confirmar, cancelar job, regenerar, `pipe:*`,
+refine) y sus callbacks se despachan con `ActionRouter`. Textos de navegación en
+`menu/labels.py`. No se arman `callback_data` a mano ni se registran lambdas `startswith`
+nuevas.
+
+**Estado efímero en stores de `BotDeps`, no en el FSM.** Los paneles guardan su estado
+en `MenuSessions` (`(usuario, menú) → mensaje, pantalla, params, entrada pendiente`).
+El FSM de aiogram (`ConfigStates`/`VarStates`, con `MemoryStorage`) es **legado**: solo
+sigue en `/config` y `/listas` hasta que se migren al framework, y no se le agregan
+estados nuevos. Las confirmaciones y demás estado efímero viven en stores de `BotDeps`
+(`PendingPrompts`, `FaceswapPending`, `LongPromptStore`, `AlbumStore`,
+`integrate_ref_pending`, `MenuSessions`), atados a su `(chat_id, message_id)` y dueño,
+con esa semántica de ownership: un click de otro usuario no consume el pendiente ajeno.
 
 **Jobs**: `JobManager` registra activos y cancela **cooperativamente** vía
 `asyncio.Event` (sin tope de concurrencia — R9, decisión de producto); su `refine_hook`
@@ -220,7 +237,7 @@ en `telegram/`/`application/`: no se migran en masa; la regla se aplica al códi
 - **Persistencia solo vía repositories**; las escrituras JSON usan `write_json_atomic`.
   No escribir `data/*.json` a mano ni commitear runtime (`data/`, `tmp/`, `.env`
   ignorados). La **lectura** de runtime está regulada por la regla dura n.º 2.
-- **No se agrega estado efímero al FSM**: confirmaciones/long-prompt/álbumes van a los
+- **No se agrega estado al FSM** (es legado): paneles → `MenuSessions`; confirmaciones/long-prompt/álbumes van a los
   stores de `BotDeps`.
 - Al añadir una env var nueva: `Settings` + `.env.example` + `tests/conftest.py`
   (`SETTINGS_ENV_VARS`) en el mismo cambio.
