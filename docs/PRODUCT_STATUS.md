@@ -260,6 +260,25 @@ eliminados; todos los paneles usan `MenuSessions`):
 - Los paneles viejos abiertos antes del cambio quedan inertes con el aviso de pantalla no
   activa.
 
+### Avisos operativos por Telegram (`grokbot.avisos`) (2027-01-01)
+
+Librería stdlib-only (`src/grokbot/avisos.py`) y CLI `avisar` (console script del
+paquete, también `python3 -m grokbot.avisos`) para que scripts del host o del bot
+envíen avisos operativos por el bot de Telegram:
+
+- API `avisar(texto, categoria="info", origen="", ...)` con categorías `info`, `ok`,
+  `aviso` y `error`; antepone icono si falta y marca `[origen]` (idempotente).
+- Credenciales: primero variables de entorno (`TELEGRAM_BOT_TOKEN`/
+  `ALLOWED_TELEGRAM_IDS` o `COLAB_NOTIFICAR_TOKEN`/`COLAB_NOTIFICAR_CHAT_IDS`) y, si
+  faltan, el `.env` de grokV2 (`AVISOS_ENV_FILE`, por defecto
+  `/home/ubuntu/repos/grokV2/.env`). El token nunca se imprime ni se registra.
+- Trocea mensajes largos respetando saltos de línea/espacios, reintenta con espera y
+  registra cada envío en un JSONL append-only (`AVISOS_LOG`, por defecto
+  `~/.local/state/avisos/avisos.jsonl`) con hora, origen, categoría, chats alcanzados y
+  último error saneado. `--sin-registro` omite el JSONL.
+- Código de salida de la CLI: `0` si al menos un chat recibió el aviso, `1` si no.
+- Tests: `tests/unit/test_avisos.py`.
+
 ### Integración ComfyUI por API HTTP/WS — slice 2026-09-05 (`aa65651`→`e5ead0e`)
 
 El provider ComfyUI dejó de ejecutar scripts en la GPU (`gen_comfy.py` vía SSH/scp) y

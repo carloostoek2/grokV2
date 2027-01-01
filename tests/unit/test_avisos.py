@@ -70,6 +70,15 @@ def test_resolver_credenciales_prioriza_entorno():
     assert chats == ["1", "2", "3"]
 
 
+def test_resolver_credenciales_entorno_gana_aunque_sea_otra_clave():
+    token, chats = avisos.resolver_credenciales(
+        {"TELEGRAM_BOT_TOKEN": "de-entorno", "ALLOWED_TELEGRAM_IDS": "9"},
+        {"COLAB_NOTIFICAR_TOKEN": "de-archivo", "COLAB_NOTIFICAR_CHAT_IDS": "1"},
+    )
+    assert token == "de-entorno"
+    assert chats == ["9"]
+
+
 def test_avisar_envia_a_todos_y_registra(entorno, monkeypatch):
     llamadas: list[dict] = []
 

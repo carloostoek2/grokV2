@@ -76,10 +76,13 @@ def leer_env(path: Path) -> dict[str, str]:
 
 
 def _primero(env: dict[str, str], archivo: dict[str, str], claves: Iterable[str]) -> str:
-    for clave in claves:
-        valor = env.get(clave) or archivo.get(clave)
-        if valor:
-            return valor.strip()
+    # El entorno tiene prioridad sobre el .env aunque la clave elegida difiera.
+    claves = tuple(claves)
+    for fuente in (env, archivo):
+        for clave in claves:
+            valor = fuente.get(clave)
+            if valor:
+                return valor.strip()
     return ""
 
 
