@@ -18,6 +18,7 @@ dependencies = [
 
 [project.scripts]
 grokbot = "grokbot.main:run"
+avisar = "grokbot.avisos:main"
 
 [project.optional-dependencies]
 dev = [
